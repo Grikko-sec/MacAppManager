@@ -5,10 +5,22 @@ import MacAppManagerCore
 struct ContentView: View {
     @Bindable var state: AppState
     @Environment(\.openWindow) private var openWindow
+    @AppStorage(FullDiskAccessSheet.skipKey) private var skipFullDiskAccessPrompt = false
+    @State private var fullDiskAccessPromptClosed = false
+
+    /// 권한이 없으면 실행할 때 한 번 안내한다 (빌드 폴더에서 실행 중인 개발용 앱은 제외)
+    private var showsFullDiskAccessPrompt: Bool {
+        !state.library.hasFullDiskAccess && !skipFullDiskAccessPrompt && !fullDiskAccessPromptClosed
+            && !Permissions.isRunningFromBuildFolder && state.removal == nil && !state.showsLeftovers
+    }
 
     var body: some View {
         HStack(spacing: 0) {
             IconSidebar(selection: $state.section)
+                .sheet(isPresented: Binding(get: { showsFullDiskAccessPrompt },
+                                            set: { if !$0 { fullDiskAccessPromptClosed = true } })) {
+                    FullDiskAccessSheet(library: state.library) { fullDiskAccessPromptClosed = true }
+                }
             Group {
                 switch state.section {
                 case .applications:

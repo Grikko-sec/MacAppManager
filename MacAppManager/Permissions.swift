@@ -46,6 +46,22 @@ enum Permissions {
             || path.contains("/Build/Products/")
     }
 
+    /// DMG 안에서 바로 실행했거나, 옮기지 않은 다운로드 앱이라 macOS가 임시 위치(App Translocation)에서 실행 중이면
+    /// 권한을 줘도 다음 실행 때 유지되지 않는다. 응용 프로그램 폴더로 옮겨야 한다.
+    static var isRunningFromTemporaryLocation: Bool {
+        let path = Bundle.main.bundleURL.path
+        return path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/")
+    }
+
+    /// 전체 디스크 접근은 다시 실행해야 적용된다: 새로 실행한 뒤 지금 것을 종료한다
+    static func relaunch() {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/open")
+        process.arguments = ["-n", Bundle.main.bundleURL.path]
+        guard (try? process.run()) != nil else { return }
+        NSApp.terminate(nil)
+    }
+
     static func openLoginItemsSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
             NSWorkspace.shared.open(url)
