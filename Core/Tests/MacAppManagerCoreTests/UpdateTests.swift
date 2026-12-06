@@ -75,4 +75,30 @@ struct UpdateTests {
         #expect(UpdateChecker.webURL("javascript:alert(1)") == nil)
         #expect(UpdateChecker.webURL("macappstore://apps.apple.com/app/id1") == nil)
     }
+
+    /// 베타 채널과 이 macOS에서 설치할 수 없는 버전은 업데이트로 보지 않는다
+    @Test func ignoresBetaChannelAndUnsupportedOS() async throws {
+        let xml = """
+        <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+        <item><sparkle:channel>beta</sparkle:channel><sparkle:shortVersionString>3.1.0</sparkle:shortVersionString><sparkle:version>310</sparkle:version></item>
+        <item><sparkle:minimumSystemVersion>99.0</sparkle:minimumSystemVersion><sparkle:shortVersionString>4.0</sparkle:shortVersionString><sparkle:version>400</sparkle:version></item>
+        <item><sparkle:channel>stable</sparkle:channel><sparkle:shortVersionString>3.0.3</sparkle:shortVersionString><sparkle:version>303</sparkle:version>
+        <enclosure url="https://example.com/a.dmg"/></item>
+        <item><sparkle:shortVersionString>3.0.2</sparkle:shortVersionString><sparkle:version>302</sparkle:version></item>
+        </channel></rss>
+        """
+        let items = AppcastParser.parse(Data(xml.utf8))
+        #expect(items.count == 4)
+        #expect(items.filter(\.isInstallable).map(\.shortVersion) == ["3.0.3", "3.0.2"])
+
+        let f = try Fixture()
+        let bundle = try f.makeApp("Obs", bundleID: "com.obs", version: "3.0.0")
+        let info = bundle.appending(path: "Contents/Info.plist")
+        var dict = try #require(NSDictionary(contentsOf: info) as? [String: Any])
+        dict["SUFeedURL"] = "https://example.com/appcast.xml"
+        try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0).write(to: info)
+        let app = try #require(AppInventoryService(roots: f.roots).loadApps().apps.first)
+        let report = await UpdateChecker(fetch: { _ in Data(xml.utf8) }).check([app])
+        #expect(report.updates.first?.latestVersion == "3.0.3")
+    }
 }

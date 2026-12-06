@@ -140,7 +140,7 @@ public struct UpdateChecker: Sendable {
     }
 
     func checkFeed(_ app: AppRecord, url: URL) async throws -> AppUpdate? {
-        let items = AppcastParser.parse(try await fetch(url))
+        let items = AppcastParser.parse(try await fetch(url)).filter(\.isInstallable)
         guard let latest = items.max(by: { Self.compare($0.comparable, $1.comparable) == .orderedAscending }) else { return nil }
         // 짧은 버전이 있으면 짧은 버전끼리, 없으면 빌드 번호끼리 비교
         let isNewer: Bool
@@ -185,7 +185,22 @@ public struct AppcastItem: Equatable, Sendable {
     public var version: String?
     public var downloadURL: URL?
     public var releaseNotesURL: URL?
+    /// 베타 등 별도 채널. 없거나 stable이면 정식 버전
+    public var channel: String?
+    /// 이 버전이 요구하는 최소 macOS
+    public var minimumSystemVersion: String?
     var comparable: String { shortVersion ?? version ?? "0" }
+
+    /// 정식 채널이고 지금 macOS에서 설치할 수 있는 항목만 업데이트로 본다
+    var isInstallable: Bool {
+        if let channel, channel.lowercased() != "stable" { return false }
+        if let minimum = minimumSystemVersion {
+            let os = ProcessInfo.processInfo.operatingSystemVersion
+            let current = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+            if UpdateChecker.isNewer(minimum, than: current) { return false }
+        }
+        return true
+    }
 }
 
 enum AppcastParser {
@@ -227,6 +242,8 @@ enum AppcastParser {
             switch name {
             case "sparkle:shortVersionString": if !value.isEmpty { current?.shortVersion = value }
             case "sparkle:version": if !value.isEmpty { current?.version = value }
+            case "sparkle:channel": if !value.isEmpty { current?.channel = value }
+            case "sparkle:minimumSystemVersion": if !value.isEmpty { current?.minimumSystemVersion = value }
             case "sparkle:releaseNotesLink", "sparkle:fullReleaseNotesLink":
                 if current?.releaseNotesURL == nil { current?.releaseNotesURL = UpdateChecker.webURL(value) }
             case "item":
