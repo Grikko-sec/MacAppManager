@@ -39,7 +39,7 @@ Core 구성
 - macOS 15 이상, Xcode 최신 안정 버전
 - `MacAppManager.xcodeproj`를 열고 Run, 또는 `xcodebuild -project MacAppManager.xcodeproj -scheme MacAppManager build`
 - 비샌드박스 앱 (`ENABLE_APP_SANDBOX = NO`), ad-hoc 서명. Mac App Store 배포 대상 아님.
-- DMG: `scripts/make-dmg.sh` — `dist/MacAppManager-<버전>.dmg`를 만든다 (앱 + 응용 프로그램 바로가기). ad-hoc 서명이라 다른 Mac에서는 처음 열 때 우클릭 > 열기가 필요하다.
+- DMG: `scripts/make-dmg.sh` — `dist/MacAppManager-<버전>.dmg`를 만든다 (앱 + 응용 프로그램 바로가기). ad-hoc 서명이라 다른 Mac에서는 처음 실행이 막힌다: 한 번 열어 본 뒤 시스템 설정 > 개인정보 보호 및 보안 > "그래도 열기". Apple Silicon(arm64) 전용.
 - 설치: `scripts/install.sh` — Release 빌드를 `~/Applications/MacAppManager.app`에 설치하고 실행한다. 이전 버전은 휴지통으로 옮긴다.
 - 전체 디스크 접근은 **설치된 앱**에 준다. 앱의 "권한 켜기…"를 누르면 앱이 목록에 자동 추가되고(보호 파일 접근 시도로 등록) 설정이 열린다. 스위치만 켜면 된다. 빌드 폴더의 앱은 다시 빌드하면 권한이 풀린다.
 
