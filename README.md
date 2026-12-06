@@ -3,7 +3,7 @@
 macOS 앱과 관련 파일을 분석하고, 사용자가 검토한 항목만 휴지통으로 옮기는 개인용 도구.
 고도화 기준: `macAppManager 기능 및 UI 고도화 지시사항.txt`.
 
-**버전 1.0.0** — 앱 삭제(관련 파일 포함)·잔여 파일, 업데이트 확인, 시작 프로그램, 확장 프로그램, 삭제 기록·복구.
+**버전 1.1.0** — 앱 삭제(관련 파일 포함)·잔여 파일, 삭제 감지(Finder에서 지운 앱의 남은 파일 정리), 업데이트 확인, 시작 프로그램, 확장 프로그램, 삭제 기록·복구, 메뉴 막대.
 버전은 Xcode 프로젝트의 `MARKETING_VERSION`에서 정하며 사이드바 아래와 정보 창에 표시된다.
 
 ## 구조
@@ -23,6 +23,7 @@ Core 구성
 - `StartupItems` — LaunchAgent·LaunchDaemon·앱 로그인 항목, `launchctl`로 켜기/끄기
 - `ExtensionScanner` — 설치 파일, 브라우저 확장, 앱 확장(`pluginkit`), 화면 보호기·설정 패널·플러그인 등
 - `UpdateChecker` — App Store 조회(Bundle ID)와 Sparkle 업데이트 피드로 새 버전 확인
+- `ChangeWatcher` — FSEvents로 앱 폴더·LaunchAgents 변화를 감시, 앱 설치·삭제·업데이트 비교 (주기적 전체 스캔 없음)
 - `SizeCalculator` — 할당 용량 계산 (심볼릭 링크 미추적)
 
 ## 안전 정책
@@ -31,7 +32,7 @@ Core 구성
 - 기본 선택은 확정·높음 등급만. Application Support·Containers·그룹 컨테이너는 사용자 데이터가 있을 수 있어 기본 미선택.
 - 시스템·Apple 앱, 제조사 공용 구성요소, 심볼릭 링크는 선택할 수 없다.
 - 삭제 직전 재검증: 파일 ID(볼륨+inode) 일치, 상위 경로의 실제 경로 불변, 허용된 위치의 바로 아래 항목인지.
-- **관리자 권한 항목**(root 소유 앱, `/Library` 아래 항목): macOS 표준 암호 창으로 한 번 승인받아 `mv -n`으로 `~/.Trash`에 옮긴다. 이동 결과는 파일 시스템에서 다시 확인한다. SIP 해제·`rm`·덮어쓰기는 사용하지 않는다.
+- **관리자 권한 항목**(root 소유 앱, `/Library` 아래 항목): macOS 표준 암호 창으로 한 번 승인받아 `mv -n`으로 `~/.Trash`에 옮긴다. 경로는 인자로 넘겨 `quoted form`으로 인용하고, 대상 위치에 무엇이든(심볼릭 링크 포함) 있으면 옮기지 않는다. 이동 결과는 파일 시스템에서 다시 확인한다. SIP 해제·`rm`·덮어쓰기는 사용하지 않는다.
 - 복구는 덮어쓰지 않는다. 충돌 시 "(복구됨)" 이름으로 복구할지 묻는다. 휴지통이 비워졌으면 복구 불가로 표시한다.
 
 ## 빌드·실행
@@ -39,7 +40,7 @@ Core 구성
 - macOS 15 이상, Xcode 최신 안정 버전
 - `MacAppManager.xcodeproj`를 열고 Run, 또는 `xcodebuild -project MacAppManager.xcodeproj -scheme MacAppManager build`
 - 비샌드박스 앱 (`ENABLE_APP_SANDBOX = NO`), ad-hoc 서명. Mac App Store 배포 대상 아님.
-- DMG: `scripts/make-dmg.sh` — `dist/MacAppManager-<버전>.dmg`를 만든다 (앱 + 응용 프로그램 바로가기). ad-hoc 서명이라 다른 Mac에서는 처음 실행이 막힌다: 한 번 열어 본 뒤 시스템 설정 > 개인정보 보호 및 보안 > "그래도 열기". Apple Silicon(arm64) 전용.
+- DMG: `scripts/make-dmg.sh` — `dist/MacAppManager-<버전>.dmg`를 만든다 (앱 + 응용 프로그램 바로가기). ad-hoc 서명이라 다른 Mac에서는 처음 실행이 막힌다: 한 번 열어 본 뒤 시스템 설정 > 개인정보 보호 및 보안 > "그래도 열기". Apple Silicon·Intel 공용(Universal).
 - 설치: `scripts/install.sh` — Release 빌드를 `~/Applications/MacAppManager.app`에 설치하고 실행한다. 이전 버전은 휴지통으로 옮긴다.
 - 전체 디스크 접근은 **설치된 앱**에 준다. 앱의 "권한 켜기…"를 누르면 앱이 목록에 자동 추가되고(보호 파일 접근 시도로 등록) 설정이 열린다. 스위치만 켜면 된다. 빌드 폴더의 앱은 다시 빌드하면 권한이 풀린다.
 
@@ -49,7 +50,7 @@ Core 구성
 cd Core && swift test
 ```
 
-73개 테스트. 모두 임시 디렉터리와 가짜 앱·가짜 휴지통·가짜 관리자 이동으로 실행하며 실제 사용자 파일과 휴지통을 건드리지 않는다.
+79개 테스트. 모두 임시 디렉터리와 가짜 앱·가짜 휴지통·가짜 관리자 이동으로 실행하며 실제 사용자 파일과 휴지통을 건드리지 않는다.
 
 ## 권한
 
@@ -61,12 +62,12 @@ cd Core && swift test
 ## 데이터
 
 삭제 기록: `~/Library/Application Support/MacAppManager/History.store` (SwiftData).
-외부 접속은 업데이트 화면에서 "업데이트 확인"을 누를 때만 한다 (App Store 조회에 Bundle ID, 각 앱의 업데이트 피드 주소).
+외부 접속은 업데이트 화면에서 "업데이트 확인"을 누를 때만 한다 (App Store 조회에 Bundle ID, 각 앱의 업데이트 피드 주소). 받은 주소 중 https만 연다.
 
 ## 아직 지원하지 않는 기능
 
 - 대시보드·캐시 정리: 범위에서 제외 (App Cleaner 대체 = 앱 삭제 도구에 집중)
 - 네트워크 접근 관리: 범위에서 제외
 - 업데이트 자동 설치 (App Store 페이지·내려받기 주소만 연다), 앱 로그인 항목 켜기/끄기 (시스템 설정에서), 앱 확장 파일 삭제 (켜기/끄기만)
-- 파일 변경 감지, 메뉴 막대
+- 삭제 감지는 앱이 실행 중일 때만 동작한다 (메뉴 막대·로그인 시 자동 시작으로 유지)
 - Background Services 유형 탐지, 용량 캐싱·증분 스캔, APFS 복제 파일을 고려한 실제 확보량 계산

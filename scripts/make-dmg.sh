@@ -2,9 +2,10 @@
 # Release 빌드 후 dist/MacAppManager-<버전>.dmg 를 만든다. (앱 + 응용 프로그램 폴더 바로가기)
 set -e
 cd "$(dirname "$0")/.."
-DD="${TMPDIR:-/tmp}/MacAppManager-build"
+DD="${TMPDIR:-/tmp}/MacAppManager-dmg-build"
+# Apple Silicon + Intel 공용(Universal) 빌드
 if ! xcodebuild -project MacAppManager.xcodeproj -scheme MacAppManager -configuration Release \
-  -derivedDataPath "$DD" build > "$DD.log" 2>&1; then
+  -derivedDataPath "$DD" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO build > "$DD.log" 2>&1; then
   grep -E "error:" "$DD.log" | sort -u
   echo "빌드 실패 (로그: $DD.log)"
   exit 1

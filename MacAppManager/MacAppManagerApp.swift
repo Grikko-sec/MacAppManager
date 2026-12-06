@@ -4,10 +4,12 @@ import SwiftUI
 @main
 struct MacAppManagerApp: App {
     private let historyContainer = HistoryStore.makeContainer()
+    @State private var state = AppState()
+    @AppStorage(MenuBarSettings.showKey) private var showMenuBar = true
 
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        Window("Mac App Manager", id: "main") {
+            ContentView(state: state)
                 .frame(minWidth: 1180, minHeight: 740)
         }
         .windowStyle(.hiddenTitleBar)
@@ -25,6 +27,11 @@ struct MacAppManagerApp: App {
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)
         .defaultPosition(.center)
+
+        MenuBarExtra("Mac App Manager", systemImage: "square.grid.2x2", isInserted: $showMenuBar) {
+            MenuBarView(state: state)
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 

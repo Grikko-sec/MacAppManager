@@ -172,10 +172,28 @@ final class AppLibrary {
     // MARK: - 갱신
 
     func reload() async {
-        sizeTask?.cancel()
         isLoading = true
         hasFullDiskAccess = Permissions.hasFullDiskAccess()
         let result = await AppInventoryService(roots: roots).loadAppsAsync()
+        apply(result, analyzing: nil)
+    }
+
+    /// 변경 감지 후: 목록을 다시 읽고 바뀐 앱만 다시 분석한다 (증분)
+    func refreshInventory() async -> [AppChange] {
+        let result = await AppInventoryService(roots: roots).loadAppsAsync()
+        let changes = AppChanges.diff(before: apps, after: result.apps)
+        guard !changes.isEmpty || Set(apps.map(\.id)) != Set(result.apps.map(\.id)) else { return [] }
+        let changed = Set(changes.compactMap { change -> AppRecord.ID? in
+            if case .removed = change { nil } else { change.app.id }
+        })
+        // 분석이 아직 끝나지 않았으면 전체를 이어서, 아니면 바뀐 앱과 새 위치의 앱만
+        let targets = isAnalyzing ? nil : changed.union(result.apps.map(\.id).filter { bundleSizes[$0] == nil })
+        apply(result, analyzing: targets)
+        return changes
+    }
+
+    private func apply(_ result: InventoryResult, analyzing targets: Set<AppRecord.ID>?) {
+        sizeTask?.cancel()
         apps = result.apps
         issues = result.issues
         duplicateIDs = result.duplicateAppIDs
@@ -185,9 +203,13 @@ final class AppLibrary {
         relatedSizes = relatedSizes.filter { ids.contains($0.key) }
         checkedIDs.formIntersection(ids)
         if let focusedID, !ids.contains(focusedID) { self.focusedID = nil }
+        if let targets {
+            bundleSizes = bundleSizes.filter { !targets.contains($0.key) }
+            relatedSizes = relatedSizes.filter { !targets.contains($0.key) }
+        }
         refreshRunning()
         isLoading = false
-        analyze()
+        analyze(only: targets)
     }
 
     func refreshPermissions() {
@@ -216,8 +238,9 @@ final class AppLibrary {
     }
 
     /// 1단계: 번들 용량(동시 4개), 2단계: 관련 파일 분석(동시 2개)
-    private func analyze() {
-        let targets = apps
+    private func analyze(only ids: Set<AppRecord.ID>? = nil) {
+        let targets = ids.map { ids in apps.filter { ids.contains($0.id) } } ?? apps
+        guard !targets.isEmpty else { analysisDone = 0; analysisTotal = 0; return }
         let roots = roots
         let options = ScanOptions(measureOtherAppContainers: hasFullDiskAccess)
         analysisDone = 0

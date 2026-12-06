@@ -120,6 +120,24 @@ import Testing
         })
     }
 
+    @Test func partialAdminFailureMarksOnlyFailedItems() async throws {
+        let fx = try Fixture()
+        try fx.file("LaunchDaemons/com.example.app.helper.plist", in: fx.localLibrary)
+        try fx.file("PrivilegedHelperTools/com.example.app.helper", in: fx.localLibrary)
+        try fx.lock(fx.localLibrary.appending(path: "LaunchDaemons"))
+        try fx.lock(fx.localLibrary.appending(path: "PrivilegedHelperTools"))
+        let snap = try await setup(fx)
+        let plan = RemovalPlanner.plan([(snap, snap.defaultSelection)], roots: fx.roots)
+
+        let mover = FakePrivilegedMover()
+        mover.failAfter = 1
+        let result = await executor(fx, mover: mover).execute(plan)
+        let admin = result.results.filter(\.item.requiresAdmin)
+        #expect(admin.count == 2)
+        #expect(admin.filter { if case .trashed = $0.outcome { true } else { false } }.count == 1)
+        #expect(admin.filter { if case .failed = $0.outcome { true } else { false } }.count == 1)
+    }
+
     @Test func cancelledAdminApprovalLeavesFilesInPlace() async throws {
         let fx = try Fixture()
         let daemon = try fx.file("LaunchDaemons/com.example.app.plist", in: fx.localLibrary)

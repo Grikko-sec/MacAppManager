@@ -3,59 +3,46 @@ import SwiftUI
 import MacAppManagerCore
 
 struct ContentView: View {
-    @State private var section: SidebarSection = .applications
-    @State private var library = AppLibrary()
-    @State private var scanModel = AppScanModel()
-    @State private var remains = RemainsModel()
-    @State private var startup = StartupModel()
-    @State private var extensions = ExtensionsModel()
-    @State private var updates = UpdatesModel()
-    @State private var removal: RemovalSession?
+    @Bindable var state: AppState
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 0) {
-            IconSidebar(selection: $section)
+            IconSidebar(selection: $state.section)
             Group {
-                switch section {
+                switch state.section {
                 case .applications:
-                    AppsView(library: library, scanModel: scanModel, remains: remains, removal: $removal)
+                    AppsView(library: state.library, scanModel: state.scanModel, remains: state.remains, removal: $state.removal)
                 case .startup:
-                    StartupView(model: startup, library: library, removal: $removal)
+                    StartupView(model: state.startup, library: state.library, removal: $state.removal)
                 case .updates:
-                    UpdatesView(model: updates, library: library)
+                    UpdatesView(model: state.updates, library: state.library)
                 case .extensions:
-                    ExtensionsView(model: extensions, roots: library.roots, removal: $removal)
+                    ExtensionsView(model: state.extensions, roots: state.library.roots, removal: $state.removal)
                 case .history:
-                    HistoryView { Task { await library.reload() } }
+                    HistoryView { Task { await state.library.reload() } }
                 case .settings:
-                    SettingsView(library: library)
+                    SettingsView(state: state)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .transition(.opacity)
+            // 삭제 감지: 지워진 앱의 남은 파일
+            .sheet(isPresented: Binding(get: { state.showsLeftovers }, set: { if !$0 && state.pendingRemoval == nil { state.leftovers = [] } }),
+                   onDismiss: { state.presentPendingRemoval() }) {
+                LeftoversSheet(state: state)
+            }
         }
-        .task { await library.reload() }
+        .onAppear {
+            state.openMainWindow = { openWindow(id: "main") }
+            state.start()
+        }
         // 시스템 설정에서 권한을 바꾸고 돌아오면 다시 확인
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            library.refreshPermissions()
+            state.library.refreshPermissions()
         }
-        .sheet(item: $removal) { session in
-            RemovalSheet(session: session) { finishRemoval() }
-        }
-    }
-
-    /// 삭제 후 목록을 다시 읽고, 보고 있던 앱이 남아 있으면 다시 스캔한다
-    private func finishRemoval() {
-        Task {
-            await library.reload()
-            if let app = library.app(id: library.focusedID) {
-                scanModel.scan(app, measureContainers: library.hasFullDiskAccess) { library.update(from: $0) }
-            }
-            if extensions.report != nil { extensions.reload(roots: library.roots) }
-            if !startup.items.isEmpty { startup.reload(apps: library.apps, roots: library.roots) }
-            if remains.report != nil {
-                remains.scan(apps: library.apps, measureContainers: library.hasFullDiskAccess)
-            }
+        .sheet(item: $state.removal) { session in
+            RemovalSheet(session: session) { state.finishRemoval() }
         }
     }
 }

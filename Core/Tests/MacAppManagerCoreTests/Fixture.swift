@@ -96,12 +96,15 @@ struct FailingTrash: TrashProvider {
 final class FakePrivilegedMover: PrivilegedMover, @unchecked Sendable {
     var calls: [[(from: URL, to: URL)]] = []
     var cancel = false
+    /// 이 개수만큼 옮긴 뒤 실패한다 (부분 실패 재현)
+    var failAfter: Int?
 
     func move(_ pairs: [(from: URL, to: URL)]) throws {
         calls.append(pairs)
         if cancel { throw PrivilegedMoveError.cancelled }
         let fm = FileManager.default
-        for (from, to) in pairs {
+        for (index, (from, to)) in pairs.enumerated() {
+            if let failAfter, index >= failAfter { throw PrivilegedMoveError.failed("mv 실패") }
             let dirs = [from.deletingLastPathComponent(), to.deletingLastPathComponent(), from]
             for dir in dirs { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
             if !fm.fileExists(atPath: to.path) { try? fm.moveItem(at: from, to: to) }

@@ -154,6 +154,7 @@ public protocol PrivilegedMover: Sendable {
 }
 
 /// macOS 표준 관리자 암호 창으로 승인받아 `mv -n`만 실행한다. 경로는 인자로 넘기고 quoted form으로 인용한다.
+/// 대상 위치에 무엇이든(심볼릭 링크 포함) 이미 있으면 옮기지 않는다 — 링크를 따라 다른 폴더로 옮겨지는 것을 막는다.
 public struct AppleScriptPrivilegedMover: PrivilegedMover {
     public init() {}
 
@@ -163,7 +164,9 @@ public struct AppleScriptPrivilegedMover: PrivilegedMover {
             "on run argv",
             "set cmd to \"\"",
             "repeat with i from 1 to (count of argv) by 2",
-            "set cmd to cmd & \"/bin/mv -n -- \" & quoted form of (item i of argv) & \" \" & quoted form of (item (i + 1) of argv) & \"; \"",
+            "set src to quoted form of (item i of argv)",
+            "set dst to quoted form of (item (i + 1) of argv)",
+            "set cmd to cmd & \"[ ! -e \" & dst & \" ] && [ ! -L \" & dst & \" ] && /bin/mv -n -- \" & src & \" \" & dst & \"; \"",
             "end repeat",
             "do shell script cmd with administrator privileges",
             "end run",
@@ -259,18 +262,21 @@ public struct RemovalExecutor: Sendable {
         }
         if !pairs.isEmpty {
             progress?(done, pairs[0].item)
+            var moveError: Error?
             do {
                 try privileged.move(pairs.map { ($0.item.url, $0.destination) })
-                for (item, destination) in pairs {
-                    let moved = FileIdentity.of(destination) == item.identity && FileIdentity.of(item.url) == nil
-                    outcomes[item.id] = moved ? .trashed(destination) : .failed("관리자 권한 이동을 확인하지 못했습니다")
-                }
             } catch {
-                for (item, _) in pairs {
-                    outcomes[item.id] = error as? PrivilegedMoveError == .cancelled
-                        ? .skipped("관리자 승인이 취소되었습니다")
-                        : .failed(error.localizedDescription)
+                moveError = error
+            }
+            for (item, destination) in pairs {
+                if moveError as? PrivilegedMoveError == .cancelled {
+                    outcomes[item.id] = .skipped("관리자 승인이 취소되었습니다")
+                    continue
                 }
+                // 일부만 실패할 수 있으므로 항목마다 파일 시스템에서 결과를 확인한다
+                let moved = FileIdentity.of(destination) == item.identity && FileIdentity.of(item.url) == nil
+                outcomes[item.id] = moved ? .trashed(destination)
+                    : .failed(moveError?.localizedDescription ?? "관리자 권한 이동을 확인하지 못했습니다")
             }
             done += pairs.count
         }

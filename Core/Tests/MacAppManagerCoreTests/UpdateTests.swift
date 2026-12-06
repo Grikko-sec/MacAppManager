@@ -56,4 +56,23 @@ struct UpdateTests {
         #expect(info?.version == "7.40" && info?.trackID == 123)
         #expect(UpdateChecker.parseLookup(Data(#"{"resultCount":0,"results":[]}"#.utf8)) == nil)
     }
+
+    /// 피드가 조작돼도 https 외의 주소(file:, 앱 스킴)는 열지 않는다
+    @Test func onlyHTTPSLinksFromFeed() {
+        let xml = """
+        <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+        <item><sparkle:releaseNotesLink>file:///Applications/Calculator.app</sparkle:releaseNotesLink>
+        <enclosure url="file:///tmp/evil.command" sparkle:shortVersionString="9.0" sparkle:version="900"/></item>
+        <item><sparkle:releaseNotesLink>https://example.com/notes</sparkle:releaseNotesLink>
+        <enclosure url="http://example.com/app.zip" sparkle:shortVersionString="9.1" sparkle:version="910"/></item>
+        </channel></rss>
+        """
+        let items = AppcastParser.parse(Data(xml.utf8))
+        #expect(items.count == 2)
+        #expect(items[0].downloadURL == nil && items[0].releaseNotesURL == nil)
+        #expect(items[1].downloadURL == nil)   // http도 거부
+        #expect(items[1].releaseNotesURL?.absoluteString == "https://example.com/notes")
+        #expect(UpdateChecker.webURL("javascript:alert(1)") == nil)
+        #expect(UpdateChecker.webURL("macappstore://apps.apple.com/app/id1") == nil)
+    }
 }

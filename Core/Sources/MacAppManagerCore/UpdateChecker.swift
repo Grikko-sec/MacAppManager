@@ -119,7 +119,14 @@ public struct UpdateChecker: Sendable {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let first = (json["results"] as? [[String: Any]])?.first,
               let version = first["version"] as? String else { return nil }
-        return (version, first["trackId"] as? Int, (first["trackViewUrl"] as? String).flatMap(URL.init(string:)))
+        return (version, first["trackId"] as? Int, webURL(first["trackViewUrl"] as? String))
+    }
+
+    /// 인터넷에서 받은 주소는 https만 연다 (file:, 다른 앱 스킴 등으로 로컬 파일이나 앱이 실행되는 것을 막는다)
+    static func webURL(_ string: String?) -> URL? {
+        guard let string, let url = URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https", url.host() != nil else { return nil }
+        return url
     }
 
     // MARK: - Sparkle
@@ -203,7 +210,7 @@ enum AppcastParser {
             case "item":
                 current = AppcastItem()
             case "enclosure":
-                if let url = attributes["url"] { current?.downloadURL = URL(string: url) }
+                if let url = UpdateChecker.webURL(attributes["url"]) { current?.downloadURL = url }
                 if let short = attributes["sparkle:shortVersionString"] { current?.shortVersion = short }
                 if let version = attributes["sparkle:version"] { current?.version = version }
             default:
@@ -221,7 +228,7 @@ enum AppcastParser {
             case "sparkle:shortVersionString": if !value.isEmpty { current?.shortVersion = value }
             case "sparkle:version": if !value.isEmpty { current?.version = value }
             case "sparkle:releaseNotesLink", "sparkle:fullReleaseNotesLink":
-                if current?.releaseNotesURL == nil { current?.releaseNotesURL = URL(string: value) }
+                if current?.releaseNotesURL == nil { current?.releaseNotesURL = UpdateChecker.webURL(value) }
             case "item":
                 if let item = current, item.shortVersion != nil || item.version != nil { items.append(item) }
                 current = nil

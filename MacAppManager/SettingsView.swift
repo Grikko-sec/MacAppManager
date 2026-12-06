@@ -1,9 +1,15 @@
+import ServiceManagement
 import SwiftUI
 import MacAppManagerCore
 
 /// 설정 — 권한 관리
 struct SettingsView: View {
-    let library: AppLibrary
+    let state: AppState
+    @AppStorage(MenuBarSettings.showKey) private var showMenuBar = true
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
+
+    private var library: AppLibrary { state.library }
 
     private var isSandboxed: Bool {
         ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
@@ -56,15 +62,39 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 LabeledContent("Network Extension") {
-                    Text("사용 안 함 (P3에서 검토)").foregroundStyle(.secondary)
+                    Text("사용 안 함 (네트워크 관리 기능 없음)").foregroundStyle(.secondary)
                 }
                 LabeledContent("백그라운드 실행") {
-                    Text("사용 안 함 (P2에서 검토)").foregroundStyle(.secondary)
+                    Text(state.isWatching ? "변경 감지 중 (앱이 실행 중일 때만)" : "꺼짐").foregroundStyle(.secondary)
                 }
             } header: {
                 Text("권한")
             } footer: {
                 Text("권한 상태는 실제 파일 접근 결과로 판단합니다. 권한이 없어도 접근 가능한 기능은 그대로 사용할 수 있습니다. SIP 해제를 요구하지 않습니다.")
+            }
+
+            Section {
+                Toggle(isOn: Binding(get: { state.isWatching }, set: { state.setWatching($0) })) {
+                    Text("앱 삭제 감지")
+                    Text("Finder 등에서 앱을 지우면 남은 파일을 찾아 정리할지 묻습니다. 앱 설치·업데이트 시 목록을 자동으로 갱신하고, 시작 프로그램 변경도 반영합니다. 폴더 변경 알림(FSEvents)만 사용하며 주기적으로 디스크를 훑지 않습니다.")
+                }
+                Toggle(isOn: $showMenuBar) {
+                    Text("메뉴 막대에 표시")
+                    Text("창을 닫아도 메뉴 막대에서 디스크 여유 공간, 잔여 파일, 최근 설치·삭제 앱을 볼 수 있습니다.")
+                }
+                Toggle(isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin)) {
+                    Text("로그인 시 자동 시작")
+                    if SMAppService.mainApp.status == .requiresApproval {
+                        Text("시스템 설정 > 일반 > 로그인 항목에서 허용이 필요합니다.")
+                    } else {
+                        Text("Mac에 로그인하면 이 앱을 실행해 삭제 감지를 계속합니다.")
+                    }
+                }
+                if let loginError {
+                    Text(loginError).font(.callout).foregroundStyle(.red)
+                }
+            } header: {
+                Text("백그라운드")
             }
 
             Section("앱 목록을 읽지 못한 위치") {
@@ -89,6 +119,17 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { launchAtLogin = SMAppService.mainApp.status == .enabled }
         .safeAreaInset(edge: .top) { PaneHeader(title: "설정") }
+    }
+
+    private func setLaunchAtLogin(_ on: Bool) {
+        loginError = nil
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            loginError = "로그인 항목을 바꾸지 못했습니다: \(error.localizedDescription)"
+        }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 }
