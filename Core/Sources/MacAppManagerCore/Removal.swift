@@ -151,6 +151,8 @@ public enum PrivilegedMoveError: Error, LocalizedError, Equatable {
 public protocol PrivilegedMover: Sendable {
     /// (원본, 대상) 쌍을 관리자 권한으로 이동한다. 덮어쓰지 않는다. 결과는 호출자가 파일 시스템으로 확인한다.
     func move(_ pairs: [(from: URL, to: URL)]) throws
+    /// 관리자 권한으로 완전히 삭제한다 (사용자가 "완전히 삭제"를 고른 경우만). 결과는 호출자가 확인한다.
+    func delete(_ urls: [URL]) throws
 }
 
 /// macOS 표준 관리자 암호 창으로 승인받아 `mv -n`만 실행한다. 경로는 인자로 넘기고 quoted form으로 인용한다.
@@ -171,9 +173,29 @@ public struct AppleScriptPrivilegedMover: PrivilegedMover {
             "do shell script cmd with administrator privileges",
             "end run",
         ]
+        try run(script: script, arguments: pairs.flatMap { [$0.from.path, $0.to.path] })
+    }
+
+    /// 재검증을 통과한 경로만 지운다. 경로는 인자로 넘겨 quoted form으로 인용한다.
+    /// 경로가 심볼릭 링크면 링크만 지워진다 (rm은 마지막 링크를 따라가지 않는다).
+    public func delete(_ urls: [URL]) throws {
+        guard !urls.isEmpty else { return }
+        try run(script: [
+            "on run argv",
+            "set cmd to \"\"",
+            "repeat with p in argv",
+            "set q to quoted form of (p as text)",
+            "set cmd to cmd & \"if [ -e \" & q & \" ] || [ -L \" & q & \" ]; then /bin/rm -rf -- \" & q & \"; fi; \"",
+            "end repeat",
+            "do shell script cmd with administrator privileges",
+            "end run",
+        ], arguments: urls.map(\.path))
+    }
+
+    private func run(script: [String], arguments: [String]) throws {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/osascript")
-        process.arguments = script.flatMap { ["-e", $0] } + pairs.flatMap { [$0.from.path, $0.to.path] }
+        process.arguments = script.flatMap { ["-e", $0] } + arguments
         let errorPipe = Pipe()
         process.standardError = errorPipe
         process.standardOutput = Pipe()
@@ -191,6 +213,8 @@ public struct AppleScriptPrivilegedMover: PrivilegedMover {
 
 public enum RemovalOutcome: Hashable, Sendable {
     case trashed(URL)
+    /// 완전히 삭제됨 (복구 불가)
+    case deleted
     case skipped(String)
     case failed(String)
 }
@@ -206,8 +230,9 @@ public struct RemovalResult: Sendable {
     public var trashed: [RemovalItemResult] { results.filter { if case .trashed = $0.outcome { true } else { false } } }
     public var failed: [RemovalItemResult] { results.filter { if case .failed = $0.outcome { true } else { false } } }
     public var skipped: [RemovalItemResult] { results.filter { if case .skipped = $0.outcome { true } else { false } } }
-    /// 휴지통으로 옮긴 항목의 할당 용량 합계. 휴지통을 비워야 실제로 확보된다 (예상치).
-    public var freedBytes: Int64 { trashed.reduce(0) { $0 + $1.item.bytes } }
+    public var deleted: [RemovalItemResult] { results.filter { $0.outcome == .deleted } }
+    /// 휴지통으로 옮기거나 지운 항목의 할당 용량 합계. 휴지통으로 옮긴 것은 비워야 실제로 확보된다 (예상치).
+    public var freedBytes: Int64 { (trashed + deleted).reduce(0) { $0 + $1.item.bytes } }
 }
 
 public struct RemovalExecutor: Sendable {
@@ -222,9 +247,11 @@ public struct RemovalExecutor: Sendable {
         self.privileged = privileged
     }
 
-    /// - Parameter progress: (처리한 개수, 현재 항목)
+    /// - Parameters:
+    ///   - permanently: true면 휴지통을 거치지 않고 완전히 삭제한다 (사용자가 따로 확인한 경우만). 재검증은 똑같이 한다.
+    ///   - progress: (처리한 개수, 현재 항목)
     @concurrent
-    public func execute(_ plan: RemovalPlan,
+    public func execute(_ plan: RemovalPlan, permanently: Bool = false,
                         progress: (@Sendable (Int, RemovalItem) -> Void)? = nil) async -> RemovalResult {
         var outcomes: [RemovalItem.ID: RemovalOutcome] = [:]
         var done = 0
@@ -238,7 +265,12 @@ public struct RemovalExecutor: Sendable {
                 outcomes[item.id] = failure
             } else {
                 do {
-                    outcomes[item.id] = .trashed(try trash.moveToTrash(item.url))
+                    if permanently {
+                        try FileManager.default.removeItem(at: item.url)
+                        outcomes[item.id] = .deleted
+                    } else {
+                        outcomes[item.id] = .trashed(try trash.moveToTrash(item.url))
+                    }
                 } catch {
                     // 영구 삭제로 우회하지 않는다
                     outcomes[item.id] = .failed(isPermissionError(error)
@@ -264,7 +296,11 @@ public struct RemovalExecutor: Sendable {
             progress?(done, pairs[0].item)
             var moveError: Error?
             do {
-                try privileged.move(pairs.map { ($0.item.url, $0.destination) })
+                if permanently {
+                    try privileged.delete(pairs.map(\.item.url))
+                } else {
+                    try privileged.move(pairs.map { ($0.item.url, $0.destination) })
+                }
             } catch {
                 moveError = error
             }
@@ -274,9 +310,15 @@ public struct RemovalExecutor: Sendable {
                     continue
                 }
                 // 일부만 실패할 수 있으므로 항목마다 파일 시스템에서 결과를 확인한다
-                let moved = FileIdentity.of(destination) == item.identity && FileIdentity.of(item.url) == nil
-                outcomes[item.id] = moved ? .trashed(destination)
-                    : .failed(moveError?.localizedDescription ?? "관리자 권한 이동을 확인하지 못했습니다")
+                let gone = FileIdentity.of(item.url) == nil
+                if permanently {
+                    outcomes[item.id] = gone ? .deleted
+                        : .failed(moveError?.localizedDescription ?? "관리자 권한 삭제를 확인하지 못했습니다")
+                } else {
+                    let moved = FileIdentity.of(destination) == item.identity && gone
+                    outcomes[item.id] = moved ? .trashed(destination)
+                        : .failed(moveError?.localizedDescription ?? "관리자 권한 이동을 확인하지 못했습니다")
+                }
             }
             done += pairs.count
         }

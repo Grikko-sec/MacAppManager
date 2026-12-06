@@ -28,7 +28,7 @@ final class OperationEntry {
     var bytes: Int64
     var device: Int64
     var inode: Int64
-    /// trashed / skipped / failed
+    /// trashed / deleted / skipped / failed
     var outcome: String
     var message: String?
     var requiredAdmin: Bool
@@ -49,6 +49,8 @@ final class OperationEntry {
         case .trashed(let url):
             outcome = "trashed"
             trashPath = url.path
+        case .deleted:
+            outcome = "deleted"
         case .skipped(let reason):
             outcome = "skipped"
             message = reason

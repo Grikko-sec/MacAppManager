@@ -58,8 +58,9 @@ struct HistoryView: View {
                         Text(log.date.shortText).foregroundStyle(.secondary)
                         Spacer()
                         let moved = log.entries.filter { $0.outcome == "trashed" }.count
+                        let deleted = log.entries.filter { $0.outcome == "deleted" }.count
                         let failed = log.entries.filter { $0.outcome == "failed" }.count
-                        Text("\(log.freedBytes.bytesText) · 이동 \(moved) · 실패 \(failed)")
+                        Text("\(log.freedBytes.bytesText) · " + (deleted > 0 ? "완전 삭제 \(deleted)" : "이동 \(moved)") + " · 실패 \(failed)")
                             .foregroundStyle(.secondary)
                         let restorable = log.entries.filter { $0.restoreStatus == .restorable }
                         if !restorable.isEmpty {
@@ -141,6 +142,7 @@ private struct EntryRow: View {
         switch entry.outcome {
         case "failed": Badge(text: "실패", tone: .protected)
         case "skipped": Badge(text: "건너뜀")
+        case "deleted": Badge(text: "완전 삭제됨 · 복구 불가")
         default:
             if entry.restoredAt != nil {
                 Badge(text: "복구됨", tone: .positive)

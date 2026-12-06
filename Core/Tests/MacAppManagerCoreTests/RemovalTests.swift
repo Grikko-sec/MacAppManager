@@ -138,6 +138,41 @@ import Testing
         #expect(admin.filter { if case .failed = $0.outcome { true } else { false } }.count == 1)
     }
 
+    @Test func permanentDeleteSkipsTrashAndKeepsRevalidation() async throws {
+        let fx = try Fixture()
+        let snap = try await setup(fx)
+        let plan = RemovalPlanner.plan([(snap, snap.defaultSelection)], roots: fx.roots)
+        #expect(!plan.items.isEmpty)
+        // 검토 이후 바뀐 파일은 지우지 않는다
+        let changed = try #require(plan.items.first)
+        try fx.fm.removeItem(at: changed.url)
+        try fx.file(changed.url.lastPathComponent, in: changed.url.deletingLastPathComponent())
+
+        let result = await executor(fx).execute(plan, permanently: true)
+        #expect(result.trashed.isEmpty)
+        #expect(result.deleted.count == plan.items.count - 1)
+        #expect(result.results.first { $0.item.id == changed.id }?.outcome == .failed("검토 이후 파일이 바뀌어 중단했습니다"))
+        #expect(fx.fm.fileExists(atPath: changed.url.path))
+        for entry in result.deleted { #expect(!fx.fm.fileExists(atPath: entry.item.url.path)) }
+        #expect((try? fx.fm.contentsOfDirectory(atPath: fx.trash.path))?.isEmpty ?? true)
+        #expect(result.freedBytes > 0)
+    }
+
+    @Test func permanentDeleteOfAdminItemsUsesPrivilegedDelete() async throws {
+        let fx = try Fixture()
+        let daemon = try fx.file("LaunchDaemons/com.example.app.plist", in: fx.localLibrary)
+        try fx.lock(daemon.deletingLastPathComponent())
+        let snap = try await setup(fx)
+        let plan = RemovalPlanner.plan([(snap, snap.defaultSelection)], roots: fx.roots)
+        #expect(plan.adminItems.count == 1)
+
+        let mover = FakePrivilegedMover()
+        let result = await executor(fx, mover: mover).execute(plan, permanently: true)
+        #expect(mover.calls.isEmpty && mover.deleted.map(\.lastPathComponent) == ["com.example.app.plist"])
+        #expect(result.results.first { $0.item.requiresAdmin }?.outcome == .deleted)
+        #expect(!fx.fm.fileExists(atPath: daemon.path))
+    }
+
     @Test func cancelledAdminApprovalLeavesFilesInPlace() async throws {
         let fx = try Fixture()
         let daemon = try fx.file("LaunchDaemons/com.example.app.plist", in: fx.localLibrary)

@@ -83,14 +83,19 @@ final class RemovalSession: Identifiable {
         runningApps.forEach { $0.terminate() }
     }
 
-    func execute(context: ModelContext, onFinish: @escaping () -> Void) {
+    /// 완전히 삭제 중인지 (진행 화면 문구용)
+    private(set) var isPermanent = false
+
+    /// - Parameter permanently: 휴지통을 거치지 않고 완전히 삭제 (사용자가 확인창에서 고른 경우만)
+    func execute(context: ModelContext, permanently: Bool = false, onFinish: @escaping () -> Void) {
         guard canExecute, let plan else { return }
+        isPermanent = permanently
         phase = .executing
         progressDone = 0
         progressTotal = plan.items.count
         let executor = RemovalExecutor(roots: roots)
         task = Task {
-            let result = await executor.execute(plan) { done, item in
+            let result = await executor.execute(plan, permanently: permanently) { done, item in
                 Task { @MainActor in
                     self.progressDone = done
                     self.currentItem = item.url.abbreviatedPath

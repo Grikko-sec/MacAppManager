@@ -8,6 +8,7 @@ struct RemovalSheet: View {
     let onFinish: () -> Void
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmsPermanent = false
 
     var body: some View {
         Group {
@@ -19,7 +20,7 @@ struct RemovalSheet: View {
             case .review:
                 review
             case .executing:
-                progressView(title: "휴지통으로 옮기는 중",
+                progressView(title: session.isPermanent ? "완전히 삭제하는 중" : "휴지통으로 옮기는 중",
                              detail: session.currentItem,
                              note: (session.plan?.adminItems.isEmpty ?? true) ? nil : "macOS 암호 창이 표시되면 관리자 암호를 입력하세요.") {
                     EmptyView()
@@ -126,6 +127,9 @@ struct RemovalSheet: View {
             .listStyle(.inset)
 
             HStack {
+                Button("완전히 삭제…", role: .destructive) { confirmsPermanent = true }
+                    .disabled(!session.canExecute)
+                    .help("휴지통을 거치지 않고 바로 지웁니다. 되돌릴 수 없습니다.")
                 Spacer()
                 Button("취소") { dismiss() }
                     .keyboardShortcut(.cancelAction)
@@ -137,6 +141,14 @@ struct RemovalSheet: View {
                 .disabled(!session.canExecute)
             }
             .padding(16)
+        }
+        .alert("완전히 삭제할까요?", isPresented: $confirmsPermanent) {
+            Button("완전히 삭제", role: .destructive) {
+                session.execute(context: context, permanently: true, onFinish: onFinish)
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("선택한 \(plan?.items.count ?? 0)개 항목(\((plan?.totalBytes ?? 0).bytesText))을 휴지통을 거치지 않고 바로 지웁니다. 되돌릴 수 없고 삭제 기록에서도 복구할 수 없습니다.")
         }
         .task {
             // 검토 중 실행 상태를 주기적으로 갱신 (종료 요청 후 반영)
@@ -173,16 +185,20 @@ private struct ResultView: View {
                     .foregroundStyle(result.failed.isEmpty ? .green : .orange)
                 Text("\(result.freedBytes.bytesText) 정리됨")
                     .font(.title2.weight(.semibold))
-                Text("휴지통을 비우면 디스크 공간이 실제로 확보됩니다 (예상치).")
+                Text(result.trashed.isEmpty ? "완전히 삭제했습니다 (예상치)." : "휴지통을 비우면 디스크 공간이 실제로 확보됩니다 (예상치).")
                     .foregroundStyle(.secondary)
                 HStack(spacing: 14) {
-                    Label("이동 \(result.trashed.count)", systemImage: "trash")
+                    if result.deleted.isEmpty {
+                        Label("이동 \(result.trashed.count)", systemImage: "trash")
+                    } else {
+                        Label("완전 삭제 \(result.deleted.count)", systemImage: "xmark.bin")
+                    }
                     Label("건너뜀 \(result.skipped.count)", systemImage: "forward")
                     Label("실패 \(result.failed.count)", systemImage: "xmark.octagon")
                 }
                 .font(.callout)
                 .padding(.top, 4)
-                if result.trashed.contains(where: { $0.item.category.needsReregistrationAfterRestore }) {
+                if (result.trashed + result.deleted).contains(where: { $0.item.category.needsReregistrationAfterRestore }) {
                     Text("LaunchAgents·Daemons·Helper는 다시 로그인하거나 재시동해야 완전히 해제됩니다.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -204,7 +220,8 @@ private struct ResultView: View {
             }
 
             HStack {
-                Text("삭제 기록에서 복구할 수 있습니다.").font(.caption).foregroundStyle(.secondary)
+                Text(result.trashed.isEmpty ? "완전히 삭제한 항목은 복구할 수 없습니다." : "삭제 기록에서 복구할 수 있습니다.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("닫기", action: close)
                     .buttonStyle(.borderedProminent)
@@ -217,6 +234,7 @@ private struct ResultView: View {
     private func reason(_ outcome: RemovalOutcome) -> String {
         switch outcome {
         case .trashed: "이동됨"
+        case .deleted: "완전히 삭제됨"
         case .skipped(let reason): "건너뜀: \(reason)"
         case .failed(let reason): "실패: \(reason)"
         }

@@ -110,4 +110,15 @@ final class FakePrivilegedMover: PrivilegedMover, @unchecked Sendable {
             if !fm.fileExists(atPath: to.path) { try? fm.moveItem(at: from, to: to) }
         }
     }
+
+    var deleted: [URL] = []
+    func delete(_ urls: [URL]) throws {
+        if cancel { throw PrivilegedMoveError.cancelled }
+        let fm = FileManager.default
+        for url in urls {
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.deletingLastPathComponent().path)
+            try? fm.removeItem(at: url)
+            deleted.append(url)
+        }
+    }
 }
