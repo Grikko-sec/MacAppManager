@@ -24,13 +24,17 @@ struct ContentView: View {
             Group {
                 switch state.section {
                 case .applications:
-                    AppsView(library: state.library, scanModel: state.scanModel, remains: state.remains, removal: $state.removal)
+                    AppsView(library: state.library, scanModel: state.scanModel, remains: state.remains, packages: state.packages, removal: $state.removal)
                 case .startup:
                     StartupView(model: state.startup, library: state.library, removal: $state.removal)
                 case .updates:
                     UpdatesView(model: state.updates, library: state.library)
                 case .extensions:
                     ExtensionsView(model: state.extensions, roots: state.library.roots, removal: $state.removal)
+                case .packages:
+                    PackagesView(model: state.packages)
+                case .defaultApps:
+                    DefaultAppsView(model: state.defaultApps)
                 case .history:
                     HistoryView { Task { await state.library.reload() } }
                 case .settings:
@@ -66,6 +70,7 @@ struct AppsView: View {
     @Bindable var library: AppLibrary
     let scanModel: AppScanModel
     let remains: RemainsModel
+    let packages: PackagesModel
     @Binding var removal: RemovalSession?
     @State private var mode: Mode = .apps
 
@@ -89,7 +94,7 @@ struct AppsView: View {
                                        description: Text("왼쪽에서 잔여 파일 묶음을 선택하면 파일과 근거를 확인할 수 있습니다."))
             }
         } else if let app = library.app(id: library.focusedID) {
-            AppDetailView(app: app, library: library, scanModel: scanModel, removal: $removal)
+            AppDetailView(app: app, library: library, scanModel: scanModel, packages: packages, removal: $removal)
                 .id(app.id)
                 .task(id: app.id) {
                     scanModel.scan(app, measureContainers: library.hasFullDiskAccess) { library.update(from: $0) }

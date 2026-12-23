@@ -26,6 +26,8 @@ struct HistoryView: View {
     @State private var isSearching = false
     @State private var conflictEntry: OperationEntry?
     @State private var errorMessage: String?
+    @State private var errorTitle = "복구하지 못했습니다"
+    @State private var purgeTargets: [OperationEntry] = []
     @State private var restoringCount = 0
     @State private var refreshToken = 0
 
@@ -46,7 +48,8 @@ struct HistoryView: View {
                 if let log = logs.first(where: { $0.persistentModelID == selectedID }) {
                     HistoryDetail(log: log, isRestoring: isRestoring, refreshToken: refreshToken,
                                   restore: { restore($0, policy: .fail) },
-                                  restoreAll: restoreAll)
+                                  restoreAll: restoreAll,
+                                  purge: { purgeTargets = $0 })
                 } else {
                     IntroPanel(systemImage: "clock.arrow.circlepath", title: "삭제 기록",
                                message: "앱과 관련 파일을 지운 기록입니다.\n휴지통에 남아 있는 항목은 원래 위치로 되돌릴 수 있습니다.") {
@@ -66,7 +69,14 @@ struct HistoryView: View {
         } message: { _ in
             Text("기존 항목은 덮어쓰지 않습니다. \"(복구됨)\"을 붙인 이름으로 복구할 수 있습니다.")
         }
-        .alert("복구하지 못했습니다",
+        .alert("휴지통에서 \(purgeTargets.count)개 항목을 완전히 삭제할까요?",
+               isPresented: Binding(get: { !purgeTargets.isEmpty }, set: { if !$0 { purgeTargets = [] } })) {
+            Button("완전히 삭제", role: .destructive) { purge(purgeTargets) }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("\(purgeTargets.reduce(Int64(0)) { $0 + $1.bytes }.bytesText) · 삭제하면 복구할 수 없습니다. 이 기록으로 휴지통에 옮긴 항목 중 그대로 남아 있는 것만 지웁니다.")
+        }
+        .alert(errorTitle,
                isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("확인", role: .cancel) {}
         } message: {
@@ -197,10 +207,53 @@ struct HistoryView: View {
             case .failure(let error as RestoreError) where error == .conflict:
                 conflictEntry = entry
             case .failure(let error):
+                errorTitle = "복구하지 못했습니다"
                 errorMessage = error.localizedDescription
             }
             refreshToken += 1
         }
+    }
+
+    /// 휴지통에 그대로 남아 있는 항목만 완전히 지운다 (휴지통 폴더 안 + 볼륨·inode 일치 확인)
+    private func purge(_ entries: [OperationEntry]) {
+        let targets = entries.compactMap { entry in entry.trashURL.map { (entry, $0, entry.identity) } }
+        guard !targets.isEmpty else { return }
+        let trashDirectories = Self.trashDirectories(for: targets.map(\.1))
+        restoringCount += 1
+        Task {
+            var failures: [String] = []
+            for (entry, trashURL, identity) in targets {
+                let result = await Task.detached {
+                    Result { try RestoreService.purge(trashURL: trashURL, identity: identity, trashDirectories: trashDirectories) }
+                }.value
+                switch result {
+                case .success:
+                    entry.outcome = "deleted"
+                    entry.trashPath = nil
+                    entry.message = "휴지통에서 완전히 삭제함"
+                case .failure(let error as PrivilegedMoveError) where error == .cancelled:
+                    break
+                case .failure(let error):
+                    failures.append("\(entry.originalURL.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+            try? context.save()
+            restoringCount -= 1
+            if !failures.isEmpty {
+                errorTitle = "일부 항목을 삭제하지 못했습니다"
+                errorMessage = failures.prefix(5).joined(separator: "\n")
+            }
+            refreshToken += 1
+        }
+    }
+
+    /// 사용자 휴지통(~/.Trash)과 외장 볼륨의 사용자 휴지통(/Volumes/X/.Trashes/<uid>)
+    private static func trashDirectories(for urls: [URL]) -> [URL] {
+        let uid = String(getuid())
+        let volumeTrashes = urls.map { $0.deletingLastPathComponent() }.filter {
+            $0.lastPathComponent == uid && $0.deletingLastPathComponent().lastPathComponent == ".Trashes"
+        }
+        return [FileManager.default.homeDirectoryForCurrentUser.appending(path: ".Trash")] + volumeTrashes
     }
 
     private func restoreAll(_ entries: [OperationEntry]) {
@@ -299,11 +352,13 @@ private struct HistoryDetail: View {
     let refreshToken: Int
     let restore: (OperationEntry) -> Void
     let restoreAll: ([OperationEntry]) -> Void
+    let purge: ([OperationEntry]) -> Void
 
     var body: some View {
         let _ = refreshToken
         let entries = log.entries
         let restorable = entries.filter { $0.restoreStatus == .restorable }
+        let purgeable = entries.filter(\.isPurgeable)
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -325,6 +380,10 @@ private struct HistoryDetail: View {
                         .font(.system(size: 19, weight: .semibold).monospacedDigit())
                 }
                 Spacer()
+                Button("휴지통에서 완전히 삭제…", role: .destructive) { purge(purgeable) }
+                    .controlSize(.large)
+                    .disabled(purgeable.isEmpty || isRestoring)
+                    .help("이 기록으로 휴지통에 옮긴 항목만 골라 영구히 지웁니다. 휴지통의 다른 항목은 건드리지 않습니다.")
                 Button { restoreAll(restorable) } label: {
                     Text("모두 복구").font(.system(size: 19, weight: .semibold)).frame(minWidth: 190, minHeight: 34)
                 }
@@ -398,7 +457,7 @@ private struct HistoryDetail: View {
             .padding(.vertical, 10)
             Divider()
             ForEach(entries.sorted { $0.originalPath < $1.originalPath }) { entry in
-                EntryRow(entry: entry, isBusy: isRestoring) { restore(entry) }
+                EntryRow(entry: entry, isBusy: isRestoring, restore: { restore(entry) }, purge: { purge([entry]) })
                 if entry.id != entries.last?.id { Divider().padding(.leading, 12) }
             }
         }
@@ -410,6 +469,7 @@ private struct EntryRow: View {
     let entry: OperationEntry
     let isBusy: Bool
     let restore: () -> Void
+    let purge: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -432,6 +492,10 @@ private struct EntryRow: View {
                 Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             }
             Button("원래 경로 복사") { Clipboard.copy(entry.originalPath) }
+            if entry.isPurgeable {
+                Divider()
+                Button("휴지통에서 완전히 삭제…", role: .destructive, action: purge).disabled(isBusy)
+            }
         }
     }
 

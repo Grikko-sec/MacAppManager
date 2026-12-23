@@ -48,6 +48,40 @@ struct ExtensionTests {
         #expect(browser.removalCandidate != nil)
     }
 
+    @Test func systemAndKernelExtensionsAreReadOnly() async throws {
+        let f = try Fixture()
+        let home = f.root.appending(path: "home")
+        let app = try f.makeApp("VPN", bundleID: "dev.fieldtest.vpn")
+        try f.directory("Contents/Library/SystemExtensions/dev.fieldtest.vpn.ext.systemextension", in: app)
+        try f.directory("Contents/Library/SystemExtensions/dev.fieldtest.driver.dext", in: app)
+        let kext = try f.directory("Extensions/FieldTest.kext/Contents", in: f.localLibrary)
+        let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "dev.fieldtest.kext",
+                                                                         "CFBundleShortVersionString": "3.0"], format: .xml, options: 0)
+        try info.write(to: kext.appending(path: "Info.plist"))
+        let output = """
+        3 extension(s)
+        --- com.apple.system_extension.network_extension (Go to 'System Settings')
+        enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
+        *\t*\tABCDE12345\tdev.fieldtest.vpn.ext (1.2.3/45)\tField VPN\t[activated enabled]
+        *\t*\tAPPLE\tcom.apple.something (1.0/1)\tApple Thing\t[activated enabled]
+        --- com.apple.system_extension.driver_extension (Go to 'System Settings')
+        enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
+         \t \tZZZ\tdev.fieldtest.driver (2.0/2)\tField Driver\t[terminated waiting to uninstall on reboot]
+        """
+        let report = await ExtensionScanner(roots: f.roots, home: home).scan(pluginkitOutput: nil, systemExtensionsOutput: output)
+        let system = report.items(of: .systemExtensions)
+        #expect(system.map(\.name) == ["Field Driver", "Field VPN"])
+        let vpn = try #require(system.first { $0.identifier == "dev.fieldtest.vpn.ext" })
+        #expect(vpn.version == "1.2.3" && vpn.status == "activated enabled" && vpn.owner == "VPN")
+        #expect(vpn.ownerURL?.lastPathComponent == "VPN.app")
+        let driver = try #require(system.first { $0.identifier == "dev.fieldtest.driver" })
+        #expect(driver.owner == "VPN" && driver.status == "terminated waiting to uninstall on reboot")
+        let kexts = report.items(of: .kernelExtensions)
+        #expect(kexts.map(\.identifier) == ["dev.fieldtest.kext"] && kexts.first?.version == "3.0")
+        // 조회 전용 — 삭제 후보가 되지 않는다
+        #expect((system + kexts).allSatisfy { $0.removalCandidate == nil })
+    }
+
     @Test func removalOfExtensionGoesThroughPlanner() async throws {
         let f = try Fixture()
         let home = f.root.appending(path: "home")

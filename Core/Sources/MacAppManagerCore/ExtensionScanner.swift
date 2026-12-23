@@ -13,11 +13,17 @@ public enum ExtensionKind: String, Sendable, CaseIterable, Identifiable {
     case audioPlugins
     case inputMethods
     case services
+    case systemExtensions // 시스템 확장 (네트워크·드라이버 등, systemextensionsctl) — 조회 전용
+    case kernelExtensions // 커널 확장 (/Library/Extensions) — 조회 전용
 
     public var id: Self { self }
 
-    /// 파일을 휴지통으로 옮겨 제거할 수 있는 종류 (앱 확장은 앱의 일부라 켜기/끄기만)
-    public var isRemovable: Bool { self != .appExtensions }
+    /// 파일을 휴지통으로 옮겨 제거할 수 있는 종류.
+    /// 앱 확장은 앱의 일부라 켜기/끄기만, 시스템·커널 확장은 macOS가 관리하므로 조회만 한다.
+    public var isRemovable: Bool { ![.appExtensions, .systemExtensions, .kernelExtensions].contains(self) }
+
+    /// pluginkit으로 켜고 끌 수 있는 종류
+    public var isToggleable: Bool { self == .appExtensions }
 }
 
 public struct ExtensionItem: Identifiable, Sendable {
@@ -34,6 +40,8 @@ public struct ExtensionItem: Identifiable, Sendable {
     public let modified: Date?
     public internal(set) var size: ByteSize?
     public internal(set) var requiresAdmin = false
+    /// 시스템 확장 상태 (예: activated enabled)
+    public internal(set) var status: String? = nil
 
     public var id: String { url.path + "#" + (identifier ?? "") }
 
@@ -67,8 +75,9 @@ public struct ExtensionScanner: Sendable {
     }
 
     /// - Parameter pluginkitOutput: `pluginkit -mAvvv` 출력 (nil이면 앱 확장은 건너뜀)
+    /// - Parameter systemExtensionsOutput: `systemextensionsctl list` 출력 (nil이면 시스템 확장은 건너뜀)
     @concurrent
-    public func scan(pluginkitOutput: String?) async -> ExtensionReport {
+    public func scan(pluginkitOutput: String?, systemExtensionsOutput: String? = nil) async -> ExtensionReport {
         var items: [ExtensionItem] = []
         var parents: Set<URL> = []
         let fm = FileManager.default
@@ -170,6 +179,37 @@ public struct ExtensionScanner: Sendable {
             }
         }
 
+        // 시스템 확장 — 앱 번들 안(Contents/Library/SystemExtensions)에서 소속 앱을 찾는다
+        if let systemExtensionsOutput {
+            var embedded: [String: (app: URL, ext: URL)] = [:]
+            for directory in roots.applicationDirectories {
+                for app in entries(directory) where app.pathExtension == "app" {
+                    let folder = app.appending(path: "Contents/Library/SystemExtensions", directoryHint: .isDirectory)
+                    for ext in entries(folder) where ["systemextension", "dext"].contains(ext.pathExtension) {
+                        embedded[ext.deletingPathExtension().lastPathComponent] = (app, ext)
+                    }
+                }
+            }
+            for record in Self.parseSystemExtensions(systemExtensionsOutput) where !record.identifier.lowercased().hasPrefix("com.apple.") {
+                let owner = embedded[record.identifier]
+                items.append(ExtensionItem(kind: .systemExtensions, name: record.name, url: owner?.ext ?? URL(filePath: "/Library/SystemExtensions"),
+                                           identifier: record.identifier, version: record.version,
+                                           owner: owner?.app.deletingPathExtension().lastPathComponent ?? record.category,
+                                           ownerURL: owner?.app, election: nil, modified: nil, status: record.state))
+            }
+        }
+
+        // 커널 확장
+        let kextDirectory = local.appending(path: "Extensions", directoryHint: .isDirectory)
+        for url in entries(kextDirectory) where url.pathExtension.lowercased() == "kext" && !isLink(url) {
+            let info = NSDictionary(contentsOf: url.appending(path: "Contents/Info.plist"))
+            let id = info?["CFBundleIdentifier"] as? String
+            if id?.lowercased().hasPrefix("com.apple.") == true { continue }
+            items.append(ExtensionItem(kind: .kernelExtensions, name: url.deletingPathExtension().lastPathComponent, url: url,
+                                       identifier: id, version: info?["CFBundleShortVersionString"] as? String ?? info?["CFBundleVersion"] as? String,
+                                       owner: "모든 사용자", ownerURL: nil, election: nil, modified: modified(url)))
+        }
+
         // 용량·권한
         for index in items.indices where items[index].kind.isRemovable {
             items[index].size = try? SizeCalculator.measure(items[index].url)
@@ -247,6 +287,58 @@ public struct ExtensionScanner: Sendable {
         }
         if let record = current, !record.path.isEmpty { records.append(record) }
         return records
+    }
+
+    struct SystemExtensionRecord: Equatable {
+        var category: String
+        var teamID: String
+        var identifier: String
+        var version: String?
+        var name: String
+        var state: String
+    }
+
+    /// `systemextensionsctl list` 출력 해석. 열: enabled active teamID bundleID (version) name [state]
+    static func parseSystemExtensions(_ output: String) -> [SystemExtensionRecord] {
+        var records: [SystemExtensionRecord] = []
+        var category = ""
+        for line in output.split(separator: "\n") {
+            if line.hasPrefix("--- ") {
+                // --- com.apple.system_extension.network_extension (...)
+                let id = line.dropFirst(4).split(separator: " ").first.map(String.init) ?? ""
+                category = switch id {
+                case "com.apple.system_extension.network_extension": "네트워크 확장"
+                case "com.apple.system_extension.driver_extension": "드라이버 확장"
+                case "com.apple.system_extension.endpoint_security": "보안 확장"
+                default: "시스템 확장"
+                }
+                continue
+            }
+            let columns = line.split(separator: "\t", omittingEmptySubsequences: false).map { String($0) }
+            guard columns.count >= 6, columns[0] != "enabled" else { continue }
+            let idAndVersion = columns[3]
+            guard let open = idAndVersion.firstIndex(of: "("), idAndVersion.hasSuffix(")") else { continue }
+            let identifier = idAndVersion[..<open].trimmingCharacters(in: .whitespaces)
+            let version = idAndVersion[idAndVersion.index(after: open)..<idAndVersion.index(before: idAndVersion.endIndex)]
+                .split(separator: "/").first.map(String.init)
+            let state = columns[5...].joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
+            records.append(SystemExtensionRecord(category: category, teamID: columns[2], identifier: identifier,
+                                                 version: version, name: columns[4], state: state))
+        }
+        return records
+    }
+
+    public static func systemExtensionsOutput() -> String? {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/systemextensionsctl")
+        process.arguments = ["list"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = Pipe()
+        guard (try? process.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// 앱 확장 사용 켜기/끄기 (`pluginkit -e use|ignore -i id`)

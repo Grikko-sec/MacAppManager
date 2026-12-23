@@ -28,6 +28,8 @@ final class AppState {
     let startup = StartupModel()
     let extensions = ExtensionsModel()
     let updates = UpdatesModel()
+    let packages = PackagesModel()
+    let defaultApps = DefaultAppsModel()
 
     var section: SidebarSection = .applications
     var removal: RemovalSession?
@@ -121,6 +123,24 @@ final class AppState {
         leftovers.append(contentsOf: found)
         NSApp.activate()
         openMainWindow?()
+    }
+
+    // MARK: - Finder·Dock에서 받은 앱
+
+    /// Dock 아이콘에 끌어다 놓거나 Finder의 '다음으로 열기'·서비스 메뉴로 받은 앱.
+    /// 바로 지우지 않고 응용 프로그램 화면에서 선택해 관련 파일을 보여준다 (제거는 사용자가 검토 후).
+    func reveal(_ urls: [URL]) {
+        guard let url = urls.first(where: { $0.pathExtension.lowercased() == "app" }) else { return }
+        NSApp.activate()
+        openMainWindow?()
+        section = .applications
+        Task {
+            // 처음 목록을 읽는 중이면 끝난 뒤 선택한다 (목록이 바뀌며 선택이 사라지지 않도록)
+            for _ in 0..<150 where library.isLoading || library.apps.isEmpty {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            if let id = library.addDropped(url) { library.focusedID = id }
+        }
     }
 
     // MARK: - 삭제

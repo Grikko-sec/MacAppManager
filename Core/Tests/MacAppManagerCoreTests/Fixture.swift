@@ -116,7 +116,10 @@ final class FakePrivilegedMover: PrivilegedMover, @unchecked Sendable {
         if cancel { throw PrivilegedMoveError.cancelled }
         let fm = FileManager.default
         for url in urls {
-            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.deletingLastPathComponent().path)
+            // 관리자 rm -rf 처럼 잠긴 폴더도 지운다
+            for dir in [url.deletingLastPathComponent(), url] {
+                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            }
             try? fm.removeItem(at: url)
             deleted.append(url)
         }

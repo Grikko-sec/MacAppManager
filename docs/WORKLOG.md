@@ -3,10 +3,10 @@
 macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 앱 삭제 도구의 개발 기록이다.
 무엇을 왜 만들었고, 어떻게 동작하며, 무엇을 확인했고 무엇이 남았는지를 정리한다.
 
-- 현재 버전: **1.2.1** (2026-12-06)
+- 현재 버전: **1.3.0** (2026-12-23)
 - 저장소: https://github.com/Grikko-sec/MacAppManager (공개, MIT)
 - 대상: macOS 15 이상, Apple Silicon·Intel 공용 (1.1.0부터)
-- 규모: Swift 약 8,500줄, Core 테스트 82개
+- 규모: Swift 약 10,200줄(테스트 포함), Core 테스트 88개
 
 ---
 
@@ -24,6 +24,12 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 | 확장 프로그램 | 구현 | 브라우저 확장·플러그인·설치 파일 정리 |
 | 삭제 기록·복구 | 구현 | 휴지통 이동을 되돌릴 수 있게 |
 | 메뉴 막대 | 구현 | 창을 닫아도 삭제 감지 유지 |
+| 설치 패키지(.pkg) 기록 | 구현 (1.3.0) | 앱을 지워도 남는 pkgutil 기록 정리 |
+| Homebrew로 설치한 앱 안내 | 구현 (1.3.0) | brew 목록과 어긋나지 않게 |
+| 기본 앱(파일 형식·링크) | 구현 (1.3.0) | 앱 삭제·교체 후 기본 앱 정리 |
+| Finder·Dock에서 바로 열기 | 구현 (1.3.0) | 다음으로 열기·서비스 메뉴·Dock 드롭 |
+| 앱 아키텍처 제거(lipo)·미사용 언어 제거 | **제외** | 앱 번들을 고쳐 코드 서명이 깨질 수 있음 (App Store 앱·자동 업데이트 실패 위험), 요즘 디스크에서 이득이 작음 |
+| 검색 폴더 지정·검색 민감도 | **보류** | 지금 규칙(근거 기반 신뢰도)으로 충분한지 써 보고 결정 |
 | 대시보드 | **제외** | 삭제 도구에 필요 없음 |
 | 캐시 정리 | **제외** | 삭제 도구에 집중 |
 | 네트워크 접근 관리 | **제외** | 필요 없음 |
@@ -59,6 +65,22 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 ### 1.1.2
 - 업데이트: Sparkle 피드의 베타 채널 항목과 지금 macOS에서 설치할 수 없는 버전(`minimumSystemVersion`)을 제외한다
   (필드 테스트에서 OBS가 베타 33.1.0을 최신으로 표시하던 문제. 정식 최신은 33.0.3)
+
+### 1.3.0
+시중 앱 삭제 도구들의 기능을 조사해 범위(앱 삭제 도구)에 맞는 것을 추가했다.
+- **설치 패키지** 메뉴 (새 사이드바 항목)
+  - `/var/db/receipts`의 설치 기록을 읽고, `pkgutil --files`로 기록된 파일이 지금 남아 있는지 확인 (설치됨·일부 남음·파일 없음)
+  - 기록에 들어 있는 번들(.app·플러그인 등), 설치 위치·설치일·설치 프로그램, 파일 목록 내보내기
+  - **설치 기록 지우기**: `pkgutil --forget`을 관리자 암호 창 승인 후 실행. 기록만 지우고 파일은 건드리지 않는다. 지운 뒤 목록을 다시 읽어 실제로 사라졌는지 확인
+  - "파일 없는 기록 지우기": 기록된 파일이 하나도 없는 기록만 한꺼번에 (확인창)
+  - 앱 상세에 ".pkg로 설치한 앱" 안내
+- **Homebrew cask 안내**: Caskroom의 설치 기록으로 brew가 설치한 앱을 알아보고, `brew uninstall --cask` 명령을 복사할 수 있게 안내 (brew를 직접 실행하지는 않음)
+- **초기화** 버튼: 앱은 두고 설정·캐시 등 관련 데이터만 검토 후 휴지통으로 (기존 "빠른 선택 > 데이터만"을 버튼으로)
+- **관련 파일 목록 내보내기**: 분류·신뢰도·크기·선택 여부·경로를 텍스트 파일로
+- **삭제 기록에서 휴지통 항목 완전히 삭제**: 항목별(우클릭) 또는 기록 단위. 이 기록으로 휴지통에 옮긴 항목 중 휴지통 폴더 안에 그대로(볼륨+inode 일치) 있는 것만 지운다. 휴지통의 다른 파일은 건드리지 않는다
+- **확장 프로그램**: 시스템 확장(`systemextensionsctl list`, 네트워크·드라이버·보안 확장, 소속 앱·상태 표시)과 커널 확장(`/Library/Extensions`) 추가. 둘 다 macOS가 관리하므로 조회 전용
+- **기본 앱** 메뉴 (새 사이드바 항목): 웹 브라우저·메일·문서·이미지·동영상·음악·압축·코드 형식의 기본 앱 확인·변경, 확장자로 형식 추가, 목록에 없는 앱 고르기 (`NSWorkspace.setDefaultApplication`)
+- **Finder·Dock에서 열기**: 앱을 Dock 아이콘에 끌어다 놓기, Finder "다음으로 열기", 서비스 메뉴 "Mac App Manager로 제거". 바로 지우지 않고 응용 프로그램 화면에서 그 앱을 선택해 관련 파일을 보여준다
 
 ### 1.2.1
 - 삭제 기록 화면 개편: 다른 메뉴와 같은 목록 | 상세 2단
@@ -138,6 +160,28 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 - 브라우저 확장: Chromium 계열은 `manifest.json`을 읽고 `__MSG_` 이름을 현지화한다. Firefox는 `.xpi`
 - Library 아래 플러그인 폴더: 화면 보호기, 설정 패널, 인터넷·빠른 보기·Spotlight·오디오 플러그인, 입력기, 서비스
 - 설치 파일: 다운로드·데스크탑 폴더의 `.dmg`, `.pkg`
+- 시스템 확장 (1.3.0): `systemextensionsctl list`의 탭 구분 열(enabled·active·teamID·bundleID (버전)·이름·[상태])을 해석. 소속 앱은 앱 번들의 `Contents/Library/SystemExtensions/*.systemextension|*.dext`로 찾는다. 조회 전용, "시스템 설정에서 관리" 버튼
+- 커널 확장 (1.3.0): `/Library/Extensions/*.kext` (Apple 제외). 조회 전용
+
+### 3.9 설치 패키지 (`PackageReceipts`, 1.3.0)
+- 목록: `/var/db/receipts/*.plist`만 읽는다 (패키지 ID·버전·설치 위치·설치일·설치 프로그램). Apple 기록(`com.apple.`)은 숨긴다
+- 상태: `pkgutil --files <id> --only-files` 목록을 설치 위치 기준으로 `lstat`해 남은 개수를 센다. 8개씩 병렬
+- 앱 연결: 기록 파일 경로에서 가장 바깥 번들(.app 등)을 뽑아 앱 경로(realpath)와 비교
+- 지우기: `osascript … do shell script "/usr/sbin/pkgutil --forget " & quoted form of id with administrator privileges`. ID는 인자로 넘긴다
+- "파일 없음"은 기록된 위치에 파일이 하나도 없다는 뜻이다. 임시 폴더에 풀고 다른 위치로 옮기는 설치 프로그램도 이렇게 보인다
+
+### 3.10 Homebrew (`Homebrew`, 1.3.0)
+- `/opt/homebrew/Caskroom`, `/usr/local/Caskroom`의 `<token>/.metadata/INSTALL_RECEIPT.json`에서 `uninstall_artifacts`의 `app` 항목을 읽는다
+- `/Applications`·`~/Applications`에 있는 같은 이름의 앱만 맞춘다. brew는 실행하지 않는다
+
+### 3.11 기본 앱 (1.3.0)
+- 현재 기본 앱: `NSWorkspace.urlForApplication(toOpen:)`, 후보: `urlsForApplications(toOpen:)`
+- 변경: `setDefaultApplication(at:toOpen:)` / `toOpenURLsWithScheme:` — 웹 브라우저·메일은 macOS가 확인창을 띄운다
+
+### 3.12 Finder·Dock 연동 (1.3.0)
+- `MacAppManager-Info.plist`: `CFBundleDocumentTypes`(com.apple.application-bundle, Alternate)와 `NSServices`("Mac App Manager로 제거")
+- `AppDelegate`가 `application(_:open:)`과 서비스 메시지를 받아 `AppState.reveal`로 넘긴다. 처음 앱 목록을 읽는 중이면 끝난 뒤 선택한다
+- 받은 앱은 선택만 한다. 삭제는 사용자가 상세 화면에서 검토 후 "제거"를 눌러야 한다
 
 ### 3.8 권한
 - **전체 디스크 접근**
@@ -172,6 +216,8 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 | `ExtensionScanner` | 확장·플러그인·설치 파일 |
 | `UpdateChecker` | App Store·Sparkle 업데이트 확인 |
 | `ChangeWatcher` | FSEvents 감시, 앱 목록 비교 |
+| `PackageReceipts` | .pkg 설치 기록, 남은 파일 확인, 기록 지우기 |
+| `Homebrew` | Homebrew cask 설치 기록 |
 | `SizeCalculator` | 할당 용량 (심볼릭 링크 미추적) |
 
 **앱**
@@ -189,6 +235,8 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 | `BackgroundViews` | 남은 파일 안내 창, 메뉴 막대 화면 |
 | `FullDiskAccessSheet` / `Permissions` / `SettingsView` | 권한 안내와 설정 |
 | `AboutView` | 정보 창 |
+| `PackagesView` | 설치 패키지 (모델 포함, Homebrew cask 목록도 보관) |
+| `DefaultAppsView` | 기본 앱 |
 
 데이터: 삭제 기록은 `~/Library/Application Support/MacAppManager/History.store`에 저장한다.
 
@@ -227,7 +275,7 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 
 ## 7. 검증 기록
 
-**자동 테스트 (82개, `cd Core && swift test`)**
+**자동 테스트 (88개, `cd Core && swift test`)**
 
 | 묶음 | 개수 | 주요 내용 |
 |---|---|---|
@@ -237,7 +285,10 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 | RemainsTests | 10 | ID 추출, 설치·실행·등록 앱 제외, 실행 파일 없는 항목 |
 | InventoryTests | 7 | 앱 목록, 중복 설치, 웹 앱 |
 | UpdateTests | 6 | 버전 비교, 피드 해석, 가짜 네트워크, https만 허용, 베타 채널·지원 안 되는 macOS 제외 |
-| ExtensionTests | 4 | pluginkit 해석, 브라우저 확장 |
+| ExtensionTests | 5 | pluginkit 해석, 브라우저 확장, 시스템·커널 확장(조회 전용) |
+| PackageReceiptTests | 2 | 기록 plist 해석·Apple 숨김, 남은 파일 수·바깥 번들·앱 연결 |
+| HomebrewTests | 1 | cask 설치 기록 해석, 앱 폴더의 앱만 연결 |
+| PurgeTests | 2 | 휴지통 밖·다른 파일 거부, 지운 뒤 확인, 잠긴 항목은 관리자 삭제 |
 | StartupTests | 4 | 시작 항목 찾기, 상태 해석 |
 | ChangeWatcherTests | 4 | 설치·삭제·업데이트·이동 구분, 이벤트 경로 선별, 실제 FSEvents, 지워진 앱의 남은 파일 |
 | SizeCalculatorTests | 4 | 할당 용량, 링크 미추적 |
@@ -263,7 +314,15 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 | 잔여 파일 (가짜 캐시·환경설정) | 전체 110묶음 2.1GB를 0.5초에 탐지, 가짜 묶음 발견 → 휴지통 제거 정상. 등급은 "검토 필요"라 기본 미선택 |
 | 업데이트 (실제 인터넷) | 1.7초, 확인 27 · 확인 불가 69 · 실패 0 · 새 버전 7. **OBS 베타를 최신으로 잘못 표시 → 1.1.2에서 수정** |
 
+**1.3.0 확인 (2026-12-23, 실제 Mac, 읽기 전용)**
+- 설치 기록 파일 상태 확인: 처음 구현 14초 → 문자열 경로·8개 병렬로 약 0.9초 (100여 개 기록)
+- 설치 패키지·기본 앱·확장 프로그램(시스템·커널 확장) 화면 표시 확인, Homebrew 안내 표시 확인
+- 기본 앱 변경: 테스트용 확장자(.mamfieldtest)로만 확인
+- Finder "다음으로 열기": 가짜 앱(`dev.fieldtest.openwith`)으로 확인. 응용 프로그램 화면으로 바뀌고 앱이 선택됨, 삭제는 하지 않음
+
 **아직 실제로 해 보지 않은 것**
+- 설치 기록 지우기(관리자 암호 창), 삭제 기록 화면의 "휴지통에서 완전히 삭제" (Core 테스트만)
+- 서비스 메뉴·Dock 드롭 (Info.plist 등록만 확인)
 - 시스템 시작 항목(관리자 암호 창이 뜨는 켜기/끄기)
 - 앱 화면에서 실제 앱 삭제 (필드 테스트는 Core 직접 실행, 앱 화면은 삭제 감지 흐름만 확인)
 - 앱 화면에서 "완전히 삭제" 버튼 흐름 (Core 테스트와 셸 명령 확인만)
@@ -326,6 +385,8 @@ cd Core && swift test
 - 삭제 감지는 앱이 실행 중일 때만 동작한다
 - 용량 캐싱, 바뀐 부분만 다시 찾는 증분 스캔, APFS 복제 파일을 고려한 실제 확보량 계산은 없다
 - 확장 프로그램 화면은 전체 디스크 접근 권한이 없으면 다운로드·데스크탑 폴더 접근 확인창을 띄운다
+- 시스템·커널 확장은 조회만 한다 (지우려면 소속 앱이나 제조사 제거 도구 사용)
+- 설치 기록의 "파일 없음"은 설치 후 파일을 옮기는 패키지도 포함한다. 일부 업데이트 도구는 이 기록으로 설치 여부를 판단할 수 있다
 
 ## 11. 다음 작업 후보
 
@@ -333,3 +394,5 @@ cd Core && swift test
 2. 다른 Mac·Intel Mac 설치 확인
 3. 공증 (Apple Developer 계정 필요) — 첫 실행 경고 제거
 4. 용량 분석 결과 캐싱 (앱이 많을 때 시작 속도)
+5. 검색 폴더 지정·제외, 검색 민감도 (써 보고 필요하면)
+6. 앱 화면에서 브라우저 확장이 0개로 나오는 경우 원인 확인 (같은 스캔을 터미널에서 실행하면 찾음, 권한 차이로 추정)

@@ -5,6 +5,7 @@ struct AppDetailView: View {
     let app: AppRecord
     let library: AppLibrary
     @Bindable var scanModel: AppScanModel
+    let packages: PackagesModel
     @Binding var removal: RemovalSession?
     @State private var collapsed: Set<FileCategory> = []
 
@@ -32,6 +33,7 @@ struct AppDetailView: View {
             Divider()
             actionBar
         }
+        .task { packages.loadIfNeeded() }
     }
 
     // MARK: - 머리글
@@ -136,6 +138,11 @@ struct AppDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button("내보내기", systemImage: "square.and.arrow.up") { exportList() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("관련 파일 목록을 텍스트 파일로 저장")
+                    .disabled(snapshot == nil)
                 Menu("빠른 선택") {
                     ForEach(AppScanModel.QuickSelection.allCases) { quick in
                         Button(quick.title) { scanModel.apply(quick) }
@@ -168,6 +175,17 @@ struct AppDetailView: View {
                     }
                 }
             }
+        }
+        if let cask = packages.cask(for: app, roots: library.roots) {
+            NoticeStrip(systemImage: "mug",
+                        text: "Homebrew로 설치한 앱입니다 (cask: \(cask.token)). 여기서 지우면 brew에는 계속 설치된 것으로 남으니, 터미널에서 brew uninstall --cask \(cask.token) 으로 지우는 것이 깔끔합니다.") {
+                Button("명령 복사") { Clipboard.copy("brew uninstall --cask \(cask.token)") }
+            }
+        }
+        let receipts = packages.receipts(for: app)
+        if !receipts.isEmpty {
+            NoticeStrip(systemImage: "archivebox",
+                        text: ".pkg로 설치한 앱입니다 (\(receipts.joined(separator: ", "))). 앱을 지운 뒤 '설치 패키지'에서 남은 설치 기록을 정리할 수 있습니다.")
         }
     }
 
@@ -305,6 +323,17 @@ struct AppDetailView: View {
             Spacer()
             Button {
                 guard let snapshot else { return }
+                scanModel.apply(.dataOnly)
+                guard !scanModel.selection.isEmpty else { return }
+                removal = RemovalSession(snapshot: snapshot, selection: scanModel.selection, roots: library.roots)
+            } label: {
+                Text("초기화").font(.system(size: 17, weight: .medium)).frame(minWidth: 110, minHeight: 34)
+            }
+            .controlSize(.extraLarge)
+            .disabled(snapshot == nil || app.isProtected || !(snapshot?.candidates.contains { $0.isSelectable && $0.category != .appBundle } ?? false))
+            .help("앱은 남기고 설정·캐시 등 관련 데이터만 검토 후 휴지통으로 옮깁니다 (처음 설치한 상태로)")
+            Button {
+                guard let snapshot else { return }
                 removal = RemovalSession(snapshot: snapshot, selection: scanModel.selection, roots: library.roots)
             } label: {
                 Text("제거")
@@ -319,6 +348,17 @@ struct AppDetailView: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 14)
+    }
+
+    private func exportList() {
+        guard let snapshot else { return }
+        var lines = ["# \(app.name) \(app.version ?? "") — 관련 파일 \(snapshot.candidates.count)개 · \(snapshot.totalAllocated.bytesText)",
+                     "# 분류\t신뢰도\t크기\t선택\t경로"]
+        for candidate in snapshot.candidates.sorted(by: { ($0.category, $0.url.path) < ($1.category, $1.url.path) }) {
+            lines.append([candidate.category.title, candidate.confidence.title, candidate.size?.text ?? "-",
+                          scanModel.selection.contains(candidate.id) ? "예" : "아니요", candidate.url.path].joined(separator: "\t"))
+        }
+        TextExport.save(lines.joined(separator: "\n") + "\n", suggestedName: "\(app.name) 관련 파일.txt")
     }
 
     private func rescan() {

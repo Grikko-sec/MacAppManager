@@ -188,3 +188,20 @@ struct PaneHeader<Trailing: View>: View {
         .padding(.bottom, 12)
     }
 }
+
+/// 텍스트를 사용자가 고른 파일로 저장한다
+@MainActor
+enum TextExport {
+    static func save(_ text: String, suggestedName: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedName
+        panel.allowedContentTypes = [.plainText]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+}

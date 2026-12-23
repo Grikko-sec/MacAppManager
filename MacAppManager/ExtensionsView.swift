@@ -16,7 +16,9 @@ final class ExtensionsModel {
         Task {
             let home = FileManager.default.homeDirectoryForCurrentUser
             let output = await Task.detached { ExtensionScanner.pluginkitOutput() }.value
-            let report = await ExtensionScanner(roots: roots, home: home).scan(pluginkitOutput: output)
+            let system = await Task.detached { ExtensionScanner.systemExtensionsOutput() }.value
+            let report = await ExtensionScanner(roots: roots, home: home).scan(pluginkitOutput: output,
+                                                                               systemExtensionsOutput: system)
             self.report = report
             selection = selection.filter { id in report.items.contains { $0.id == id } }
             isLoading = false
@@ -53,6 +55,8 @@ extension ExtensionKind {
         case .audioPlugins: "오디오 플러그인"
         case .inputMethods: "입력기"
         case .services: "서비스"
+        case .systemExtensions: "시스템 확장"
+        case .kernelExtensions: "커널 확장"
         }
     }
 
@@ -69,6 +73,8 @@ extension ExtensionKind {
         case .audioPlugins: "waveform"
         case .inputMethods: "keyboard"
         case .services: "gearshape.2"
+        case .systemExtensions: "cpu"
+        case .kernelExtensions: "memorychip"
         }
     }
 
@@ -85,6 +91,8 @@ extension ExtensionKind {
         case .audioPlugins: "오디오 앱에서 쓰는 플러그인(AU·VST)과 오디오 장치 드라이버입니다. 쓰는 음악 앱이 있다면 주의하세요."
         case .inputMethods: "추가 설치한 입력기입니다."
         case .services: "서비스 메뉴에 추가된 작업입니다."
+        case .systemExtensions: "네트워크·드라이버·보안 기능을 위해 앱이 설치한 시스템 확장입니다. macOS가 관리하므로 여기서 지울 수 없습니다. 앱을 삭제하거나 시스템 설정 > 일반 > 로그인 항목 및 확장 프로그램에서 끄세요."
+        case .kernelExtensions: "/Library/Extensions에 설치된 커널 확장(kext)입니다. 시스템 구성요소라 여기서는 조회만 합니다. 제조사 제거 도구로 지우는 것이 안전합니다."
         }
     }
 }
@@ -207,6 +215,13 @@ private struct ExtensionKindDetail: View {
                         Text(kind.title).font(.system(size: 24, weight: .semibold))
                         Text(kind.detail).font(.system(size: 14)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                        if kind == .systemExtensions {
+                            Button("시스템 설정에서 관리") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
                     }
                     if items.isEmpty {
                         Text("항목이 없습니다.").foregroundStyle(.secondary).padding(.vertical, 30)
@@ -273,6 +288,11 @@ private struct ExtensionRow: View {
                 Text(item.size?.text ?? "—")
                     .font(.system(size: 13.5).monospacedDigit())
                     .foregroundStyle(.secondary)
+            } else if !item.kind.isToggleable {
+                if let status = item.status {
+                    Badge(text: SystemExtensionState.title(status), tone: SystemExtensionState.isActive(status) ? .positive : .caution)
+                        .help(status)
+                }
             } else {
                 Toggle("사용", isOn: Binding(get: { item.election != false }, set: { setEnabled($0) }))
                     .toggleStyle(.switch)
@@ -286,6 +306,22 @@ private struct ExtensionRow: View {
         .contextMenu {
             Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             Button("경로 복사") { Clipboard.copy(item.url.path) }
+        }
+    }
+}
+
+/// systemextensionsctl 상태 문자열 → 표시
+enum SystemExtensionState {
+    static func isActive(_ status: String) -> Bool { status == "activated enabled" }
+
+    static func title(_ status: String) -> String {
+        switch status {
+        case "activated enabled": "사용 중"
+        case "activated disabled": "꺼짐"
+        case let s where s.contains("waiting for user"): "승인 대기"
+        case let s where s.contains("uninstall"): "재시동 후 제거"
+        case let s where s.hasPrefix("terminated"): "종료됨"
+        default: status
         }
     }
 }

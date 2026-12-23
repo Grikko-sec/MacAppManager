@@ -441,4 +441,34 @@ public enum RestoreService {
         }
         return destination
     }
+
+    /// 휴지통에 있는 항목을 완전히 지운다 (복구 불가).
+    /// 휴지통 폴더 안의 경로이고, 옮길 때 기록한 파일(볼륨+inode)과 같을 때만 지운다.
+    public static func purge(trashURL: URL, identity: FileIdentity, trashDirectories: [URL],
+                             privileged: any PrivilegedMover = AppleScriptPrivilegedMover()) throws {
+        guard let parent = realPath(trashURL.deletingLastPathComponent()),
+              trashDirectories.contains(where: { realPath($0) == parent }) else {
+            throw PurgeError.notInTrash
+        }
+        guard let current = FileIdentity.of(trashURL) else {
+            throw errno == ENOENT || errno == ENOTDIR ? RestoreError.trashMissing : RestoreError.inaccessible
+        }
+        guard current == identity else { throw RestoreError.changed }
+        do {
+            try FileManager.default.removeItem(at: trashURL)
+        } catch {
+            // 관리자 권한으로 옮긴 항목은 root 소유일 수 있다
+            guard FileIdentity.of(trashURL) != nil else { return }
+            try privileged.delete([trashURL])
+        }
+        guard FileIdentity.of(trashURL) == nil else {
+            throw PrivilegedMoveError.failed("휴지통 항목이 지워지지 않았습니다")
+        }
+    }
+}
+
+public enum PurgeError: Error, LocalizedError, Equatable {
+    case notInTrash
+
+    public var errorDescription: String? { "휴지통 폴더 안의 항목이 아니어서 지우지 않았습니다" }
 }

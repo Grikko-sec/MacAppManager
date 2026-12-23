@@ -70,6 +70,9 @@ final class OperationEntry {
         guard outcome == "trashed", restoredAt == nil, let trashURL else { return nil }
         return RestoreService.status(original: originalURL, trashURL: trashURL, identity: identity)
     }
+
+    /// 휴지통에 그대로 남아 있어 완전히 지울 수 있는 항목
+    var isPurgeable: Bool { restoreStatus == .restorable || restoreStatus == .conflict }
 }
 
 enum HistoryStore {
