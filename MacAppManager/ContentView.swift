@@ -52,9 +52,12 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            NSApp.setActivationPolicy(.regular)
             state.openMainWindow = { openWindow(id: "main") }
             state.start()
         }
+        // 창을 닫으면 Dock에서 빼고 백그라운드(메뉴 막대·삭제 감지)로 계속 실행
+        .onDisappear { NSApp.setActivationPolicy(.accessory) }
         // 시스템 설정에서 권한을 바꾸고 돌아오면 다시 확인
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             state.library.refreshPermissions()
