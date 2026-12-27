@@ -30,6 +30,7 @@ final class AppState {
     let updates = UpdatesModel()
     let packages = PackagesModel()
     let defaultApps = DefaultAppsModel()
+    let cleanup = SpaceCleanupModel()
 
     var section: SidebarSection = .applications
     var removal: RemovalSession?

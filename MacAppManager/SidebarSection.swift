@@ -1,16 +1,17 @@
 import SwiftUI
 
 enum SidebarSection: String, CaseIterable, Identifiable {
-    case applications, updates, startup, extensions, packages, defaultApps, history, settings
+    case applications, cleanup, updates, startup, extensions, packages, defaultApps, history, settings
 
     var id: Self { self }
 
     /// 사이드바 상단 메뉴 (설정은 하단에 따로 배치)
-    static let main: [SidebarSection] = [.applications, .updates, .startup, .extensions, .packages, .defaultApps, .history]
+    static let main: [SidebarSection] = [.applications, .cleanup, .updates, .startup, .extensions, .packages, .defaultApps, .history]
 
     var title: String {
         switch self {
         case .applications: "응용 프로그램"
+        case .cleanup: "공간 정리"
         case .updates: "업데이트"
         case .startup: "시작 프로그램"
         case .extensions: "확장 프로그램"
@@ -24,6 +25,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .applications: "square.grid.2x2"
+        case .cleanup: "internaldrive"
         case .updates: "arrow.down.circle"
         case .startup: "power"
         case .extensions: "puzzlepiece.extension"

@@ -25,6 +25,8 @@ struct ContentView: View {
                 switch state.section {
                 case .applications:
                     AppsView(library: state.library, scanModel: state.scanModel, remains: state.remains, packages: state.packages, removal: $state.removal)
+                case .cleanup:
+                    SpaceCleanupView(model: state.cleanup, library: state.library, removal: $state.removal)
                 case .startup:
                     StartupView(model: state.startup, library: state.library, removal: $state.removal)
                 case .updates:

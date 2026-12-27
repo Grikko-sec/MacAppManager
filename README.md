@@ -1,7 +1,7 @@
 # Mac App Manager
 
 macOS 앱과 관련 파일을 분석하고, 사용자가 검토한 항목만 휴지통으로 옮기는 개인용 도구.
-**버전 1.3.0** — 앱 삭제(관련 파일 포함)·초기화·잔여 파일, 삭제 감지(Finder에서 지운 앱의 남은 파일 정리), 업데이트 확인, 시작 프로그램, 확장 프로그램(시스템·커널 확장 조회 포함), 설치 패키지(.pkg) 기록, 기본 앱, 삭제 기록·복구, 메뉴 막대, Finder·Dock에서 열기.
+**버전 1.4.0** — 앱 삭제(관련 파일 포함)·초기화·잔여 파일, 공간 정리(캐시·로그·개발 도구·기기 백업·Time Machine 로컬 스냅샷), 삭제 감지(Finder에서 지운 앱의 남은 파일 정리), 업데이트 확인, 시작 프로그램, 확장 프로그램(시스템·커널 확장 조회 포함), 설치 패키지(.pkg) 기록, 기본 앱, 삭제 기록·복구, 메뉴 막대, Finder·Dock에서 열기.
 버전은 Xcode 프로젝트의 `MARKETING_VERSION`에서 정하며 사이드바 아래와 정보 창에 표시된다.
 
 작업 기록(범위 결정, 기능별 동작, 보안 점검, 검증, 배포 절차): [`docs/WORKLOG.md`](docs/WORKLOG.md)
@@ -23,6 +23,7 @@ Core 구성
 - `StartupItems` — LaunchAgent·LaunchDaemon·앱 로그인 항목, `launchctl`로 켜기/끄기
 - `ExtensionScanner` — 설치 파일, 브라우저 확장, 앱 확장(`pluginkit`), 화면 보호기·설정 패널·플러그인 등, 시스템 확장(`systemextensionsctl`)·커널 확장(조회 전용)
 - `PackageReceipts` — .pkg 설치 기록(`/var/db/receipts`), 남은 파일 확인, `pkgutil --forget`(관리자 승인)
+- `SpaceCleaner` — 공간 정리 후보(캐시·로그·개발 도구·기기 백업), 소속 앱·지운 앱 판단, Time Machine 로컬 스냅샷(`tmutil`)
 - `Homebrew` — Homebrew cask 설치 기록으로 brew가 설치한 앱 알아보기 (brew는 실행하지 않음)
 - `UpdateChecker` — App Store 조회(Bundle ID)와 Sparkle 업데이트 피드로 새 버전 확인
 - `ChangeWatcher` — FSEvents로 앱 폴더·LaunchAgents 변화를 감시, 앱 설치·삭제·업데이트 비교 (주기적 전체 스캔 없음)
@@ -56,7 +57,7 @@ Core 구성
 cd Core && swift test
 ```
 
-88개 테스트. 모두 임시 디렉터리와 가짜 앱·가짜 휴지통·가짜 관리자 이동으로 실행하며 실제 사용자 파일과 휴지통을 건드리지 않는다.
+92개 테스트. 모두 임시 디렉터리와 가짜 앱·가짜 휴지통·가짜 관리자 이동으로 실행하며 실제 사용자 파일과 휴지통을 건드리지 않는다.
 
 ## 권한
 
@@ -72,7 +73,8 @@ cd Core && swift test
 
 ## 아직 지원하지 않는 기능
 
-- 대시보드·캐시 정리: 범위에서 제외 (앱 삭제 도구에 집중)
+- 대시보드: 범위에서 제외
+- 공간 정리는 사용자 데이터 폴더(Application Support·Containers), macOS 임시 파일·가상 메모리를 다루지 않는다
 - 네트워크 접근 관리: 범위에서 제외
 - 업데이트 자동 설치 (App Store 페이지·내려받기 주소만 연다), 앱 로그인 항목 켜기/끄기 (시스템 설정에서), 앱 확장 파일 삭제 (켜기/끄기만)
 - 삭제 감지는 앱이 실행 중일 때만 동작한다 (메뉴 막대·로그인 시 자동 시작으로 유지)
