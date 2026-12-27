@@ -1,5 +1,5 @@
 #!/bin/sh
-# Release 빌드 후 ~/Applications/MacAppManager.app 에 설치한다.
+# Release 빌드 후 /Applications/MacAppManager.app 에 설치한다.
 # 전체 디스크 접근 권한은 이 위치의 앱에 준다. (ad-hoc 서명이라 다시 설치하면 권한을 다시 켜야 할 수 있음)
 set -e
 cd "$(dirname "$0")/.."
@@ -19,9 +19,13 @@ if security find-certificate -c "$SIGN_NAME" >/dev/null 2>&1; then
 else
   echo "서명: ad-hoc (다시 설치하면 전체 디스크 접근 권한을 다시 켜야 함 — scripts/make-signing-cert.sh 참고)"
 fi
-DEST="$HOME/Applications/MacAppManager.app"
+DEST="/Applications/MacAppManager.app"
 pkill -x MacAppManager || true
-mkdir -p "$HOME/Applications"
+# 예전 설치 위치(~/Applications)의 앱도 휴지통으로 (두 개가 남지 않도록)
+OLD="$HOME/Applications/MacAppManager.app"
+if [ -d "$OLD" ]; then
+  mv -n "$OLD" "$HOME/.Trash/MacAppManager $(date +%Y%m%d-%H%M%S)-old.app"
+fi
 if [ -d "$DEST" ]; then
   # 이전 버전은 휴지통으로 (영구 삭제하지 않음)
   mv -n "$DEST" "$HOME/.Trash/MacAppManager $(date +%Y%m%d-%H%M%S).app"

@@ -3,7 +3,7 @@
 macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 앱 삭제 도구의 개발 기록이다.
 무엇을 왜 만들었고, 어떻게 동작하며, 무엇을 확인했고 무엇이 남았는지를 정리한다.
 
-- 현재 버전: **1.4.2** (2026-12-27)
+- 현재 버전: **1.4.3** (2026-12-27)
 - 저장소: https://github.com/Grikko-sec/MacAppManager (공개, MIT)
 - 대상: macOS 15 이상, Apple Silicon·Intel 공용 (1.1.0부터)
 - 규모: Swift 약 10,200줄(테스트 포함), Core 테스트 92개
@@ -65,6 +65,10 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 ### 1.1.2
 - 업데이트: Sparkle 피드의 베타 채널 항목과 지금 macOS에서 설치할 수 없는 버전(`minimumSystemVersion`)을 제외한다
   (필드 테스트에서 OBS가 베타 33.1.0을 최신으로 표시하던 문제. 정식 최신은 33.0.3)
+
+### 1.4.3
+- 설치 위치를 `~/Applications`에서 `/Applications`(응용 프로그램)로 바꿈. install.sh가 예전 위치의 앱은 휴지통으로 옮긴다
+- 서명 인증서 스크립트: OpenSSL 3에서 만든 p12를 macOS가 못 읽던 문제 수정
 
 ### 1.4.2
 - 메인 창을 닫으면 Dock에서 아이콘이 사라진다. 앱은 백그라운드에서 계속 실행되어 메뉴 막대와 삭제 감지가 그대로 동작하고, 메뉴 막대나 Finder에서 다시 열면 Dock에 돌아온다 (완전히 끝내려면 ⌘Q 또는 메뉴 막대의 종료)
@@ -363,7 +367,7 @@ macOS 앱을 관련 파일까지 찾아 휴지통으로 정리하는 개인용 �
 # 테스트
 cd Core && swift test
 
-# 이 Mac에 설치: Release 빌드 → ~/Applications/MacAppManager.app (이전 버전은 휴지통으로)
+# 이 Mac에 설치: Release 빌드 → /Applications/MacAppManager.app (이전 버전은 휴지통으로)
 ./scripts/install.sh
 
 # DMG: dist/MacAppManager-<버전>.dmg (Universal)

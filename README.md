@@ -1,7 +1,7 @@
 # Mac App Manager
 
 macOS 앱과 관련 파일을 분석하고, 사용자가 검토한 항목만 휴지통으로 옮기는 개인용 도구.
-**버전 1.4.2** — 앱 삭제(관련 파일 포함)·초기화·잔여 파일, 공간 정리(캐시·로그·개발 도구·기기 백업·Time Machine 로컬 스냅샷), 삭제 감지(Finder에서 지운 앱의 남은 파일 정리), 업데이트 확인, 시작 프로그램, 확장 프로그램(시스템·커널 확장 조회 포함), 설치 패키지(.pkg) 기록, 기본 앱, 삭제 기록·복구, 메뉴 막대, Finder·Dock에서 열기.
+**버전 1.4.3** — 앱 삭제(관련 파일 포함)·초기화·잔여 파일, 공간 정리(캐시·로그·개발 도구·기기 백업·Time Machine 로컬 스냅샷), 삭제 감지(Finder에서 지운 앱의 남은 파일 정리), 업데이트 확인, 시작 프로그램, 확장 프로그램(시스템·커널 확장 조회 포함), 설치 패키지(.pkg) 기록, 기본 앱, 삭제 기록·복구, 메뉴 막대, Finder·Dock에서 열기.
 버전은 Xcode 프로젝트의 `MARKETING_VERSION`에서 정하며 사이드바 아래와 정보 창에 표시된다.
 
 작업 기록(범위 결정, 기능별 동작, 보안 점검, 검증, 배포 절차): [`docs/WORKLOG.md`](docs/WORKLOG.md)
@@ -48,7 +48,7 @@ Core 구성
 - `MacAppManager.xcodeproj`를 열고 Run, 또는 `xcodebuild -project MacAppManager.xcodeproj -scheme MacAppManager build`
 - 비샌드박스 앱 (`ENABLE_APP_SANDBOX = NO`), ad-hoc 서명. Mac App Store 배포 대상 아님.
 - DMG: `scripts/make-dmg.sh` — `dist/MacAppManager-<버전>.dmg`를 만든다 (앱 + 응용 프로그램 바로가기). ad-hoc 서명이라 다른 Mac에서는 처음 실행이 막힌다: 한 번 열어 본 뒤 시스템 설정 > 개인정보 보호 및 보안 > "그래도 열기". Apple Silicon·Intel 공용(Universal).
-- 설치: `scripts/install.sh` — Release 빌드를 `~/Applications/MacAppManager.app`에 설치하고 실행한다. 이전 버전은 휴지통으로 옮긴다.
+- 설치: `scripts/install.sh` — Release 빌드를 `/Applications/MacAppManager.app`에 설치하고 실행한다. 이전 버전은 휴지통으로 옮긴다.
 - 전체 디스크 접근은 **설치된 앱**에 준다. 앱의 "권한 켜기…"를 누르면 앱이 목록에 자동 추가되고(보호 파일 접근 시도로 등록) 설정이 열린다. 스위치만 켜면 된다. 빌드 폴더의 앱은 다시 빌드하면 권한이 풀린다.
 
 ## 테스트

@@ -41,7 +41,7 @@ struct SettingsView: View {
                     .font(.callout)
                 }
                 if Permissions.isRunningFromBuildFolder {
-                    Label("빌드 폴더에서 실행 중입니다. 이 위치의 앱은 다시 빌드하면 서명이 바뀌어 권한이 풀립니다. ~/Applications 에 설치된 앱에 권한을 주세요.",
+                    Label("빌드 폴더에서 실행 중입니다. 이 위치의 앱은 다시 빌드하면 서명이 바뀌어 권한이 풀립니다. /Applications 에 설치된 앱에 권한을 주세요.",
                           systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.orange)
