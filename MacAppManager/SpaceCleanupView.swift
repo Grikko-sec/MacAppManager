@@ -90,10 +90,10 @@ extension CleanupKind {
 
     var detail: String {
         switch self {
-        case .appCaches: "앱이 다시 만드는 임시 데이터입니다. 실행 중인 앱의 캐시는 기본으로 선택하지 않습니다."
+        case .appCaches: "앱이 다시 만드는 임시 데이터입니다. 실행 중인 앱의 캐시는 지우지 않는 것이 좋습니다."
         case .logs: "앱이 남긴 기록 파일입니다."
         case .developer: "Xcode 빌드 폴더(DerivedData), 기기 지원 파일, 시뮬레이터 캐시입니다. 다음 빌드 때 다시 만들어집니다."
-        case .deviceBackups: "Finder로 만든 iPhone·iPad 백업입니다. 지우면 그 백업으로 복원할 수 없으니 기본으로 선택하지 않습니다."
+        case .deviceBackups: "Finder로 만든 iPhone·iPad 백업입니다. 지우면 그 백업으로 복원할 수 없습니다."
         }
     }
 }
@@ -117,7 +117,7 @@ struct SpaceCleanupView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     NoticeStrip(systemImage: "info.circle",
-                                text: "앱 설정·문서가 들어 있는 Application Support·Containers, macOS가 관리하는 임시 파일·가상 메모리는 목록에 넣지 않습니다. 선택한 항목은 검토 창에서 한 번 더 확인한 뒤 지웁니다.")
+                                text: "처음에는 삭제한 앱의 남은 파일만 선택됩니다. 지울 항목을 직접 고르면 검토 창에서 한 번 더 확인한 뒤 지웁니다. 앱 설정·문서(Application Support·Containers)와 macOS 임시 파일·가상 메모리는 목록에 넣지 않습니다.")
                     snapshotCard
                     if let report = model.report {
                         ForEach(CleanupKind.allCases) { kind in
@@ -226,6 +226,9 @@ struct SpaceCleanupView: View {
                     HStack(spacing: 6) {
                         Text(kind.title).font(.system(size: 15, weight: .medium))
                         Text("\(items.count)").font(.system(size: 13)).foregroundStyle(.tertiary)
+                        if selectedCount > 0 {
+                            Badge(text: "\(selectedCount)개 선택", tone: .caution)
+                        }
                     }
                     Text(kind.detail).font(.system(size: 12)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

@@ -33,6 +33,8 @@ struct SpaceCleanerTests {
         #expect(byName["dev.fieldtest.running"]?.owner == .running(name: "Runner"))
         #expect(byName["dev.fieldtest.running"]?.isDefaultSelected == false)
         #expect(byName["dev.fieldtest.installed"]?.owner == .installed(name: "Installed"))
+        // 기본 선택은 지운 앱의 남은 파일만
+        #expect(report.items.filter(\.isDefaultSelected).map(\.name) == ["FieldOld"])
         #expect(byName["FieldVendor"]?.owner == .installed(name: "Vendor App"))
         #expect(byName["mystery"]?.owner == .unknown)
         #expect(byName["FieldLog"]?.kind == .logs)

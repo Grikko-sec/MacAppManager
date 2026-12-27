@@ -37,11 +37,10 @@ public struct CleanupItem: Identifiable, Hashable, Sendable {
     public var id: String { url.path }
     public var name: String { url.lastPathComponent }
 
-    /// 기본 선택: 지운 앱이 남긴 캐시, 실행 중이 아닌 앱의 캐시·로그, 개발 도구 찌꺼기. 백업은 고르지 않는다.
+    /// 기본 선택: 지운 앱이 남긴 파일만. 나머지는 사용자가 직접 고른다.
     public var isDefaultSelected: Bool {
-        if kind == .deviceBackups { return false }
-        if case .running = owner { return false }
-        return true
+        if case .removedApp = owner { return kind != .deviceBackups }
+        return false
     }
 
     public var removalCandidate: FileCandidate {
