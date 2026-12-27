@@ -14,7 +14,9 @@ openssl req -x509 -newkey rsa:2048 -keyout "$WORK/key.pem" -out "$WORK/cert.pem"
   -addext "keyUsage=critical,digitalSignature" \
   -addext "extendedKeyUsage=critical,codeSigning" \
   -addext "basicConstraints=critical,CA:false" 2>/dev/null
+# OpenSSL 3 기본값(AES·SHA-256)은 macOS security가 못 읽으므로 예전 형식으로 만든다
 openssl pkcs12 -export -out "$WORK/id.p12" -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
+  -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 \
   -passout pass:mamlocal -name "$NAME"
 security import "$WORK/id.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P mamlocal -T /usr/bin/codesign
 echo "만들었습니다: $NAME"
